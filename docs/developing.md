@@ -8,6 +8,10 @@ C++ and Qt Quick, in one binary. C++ does the work, `src/Main.qml` is the window
 The app's texts are in `src/i18n/en.json`. A translation is a file beside it with
 the same English on the left; a test checks that nothing is missing or left over.
 
+For a new version, change the number in `src/cli.h` and `packaging/arch/PKGBUILD`,
+and the text in `packaging/notes.md`. A tag such as `v0.1.0` then makes the Arch
+package and puts it on the Releases page.
+
 How the camera's USB protocol works, and who found that out, is in
 [research.md](research.md).
 

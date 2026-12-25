@@ -1,0 +1,46 @@
+name: Release
+
+# A tag such as v0.1.0 makes the package and puts it on the Releases page.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    name: Arch package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git and gh
+        run: pacman -Syu --noconfirm --needed git github-cli
+
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag is the app's version
+        run: |
+          . packaging/arch/PKGBUILD
+          test "v$pkgver" = "$GITHUB_REF_NAME"
+          grep -q "\"$pkgver\"" src/cli.h src/cli.cpp
+
+      - name: Build
+        # The same archive the AUR downloads, so the checksum is right there too.
+        run: |
+          curl -fsSL --retry 5 "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.tar.gz" -o "$RUNNER_TEMP/source.tar.gz"
+          packaging/arch/build "$RUNNER_TEMP/source.tar.gz" result
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd result
+          sha256sum ./*.pkg.tar.zst > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Filmdial ${GITHUB_REF_NAME#v}" \
+            --notes-file "$GITHUB_WORKSPACE/packaging/notes.md" ./*.pkg.tar.zst PKGBUILD SRCINFO SHA256SUMS

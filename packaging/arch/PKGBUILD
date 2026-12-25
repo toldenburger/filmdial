@@ -1,0 +1,49 @@
+# Maintainer: toldenburger <filmdial@mailbox.org>
+pkgname=filmdial
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Film recipes for your Fujifilm camera: try them on your RAW photos, converted by the camera itself"
+arch=('x86_64')
+url="https://github.com/toldenburger/filmdial"
+# The font in the app is under the OFL.
+license=('MIT' 'OFL-1.1')
+depends=(
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libgphoto2'  # its udev rules let a user reach the camera
+  'libstdc++'
+  'libusb'
+  'perl-image-exiftool'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-svg'
+  'systemd-libs'
+  'ttf-font'
+)
+makedepends=('cmake')
+checkdepends=('dbus' 'libjxl' 'tesseract' 'tesseract-data-eng' 'ttf-dejavu')
+optdepends=(
+  'libjxl: export as JPEG XL'
+  'qt6-wayland: run without XWayland'
+  'tesseract-data-eng: read recipes from pictures'
+  'tesseract: read recipes from pictures'
+  'udisks2: bring in photos from a card reader'
+  'xdg-desktop-portal: choose folders'
+)
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -B build -S "$pkgname-$pkgver" -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -Wno-dev
+  cmake --build build
+}
+
+check() {
+  LANG=C.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

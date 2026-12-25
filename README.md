@@ -41,7 +41,21 @@ on until we know more. Then tell me what worked and what didn't, in an
 
 ## Install
 
-There's no package yet, so you build it. On Arch Linux and Omarchy:
+### Arch Linux and Omarchy
+
+Download `filmdial-…-x86_64.pkg.tar.zst` from the
+[latest release](https://github.com/toldenburger/filmdial/releases/latest), then
+install it from the folder it's in:
+
+    sudo pacman -U filmdial-*-x86_64.pkg.tar.zst
+
+Then open Filmdial from your app launcher. Two extras are optional: `tesseract`
+with `tesseract-data-eng`, for reading recipes from pictures, and `libjxl`, for
+exporting as JPEG XL.
+
+To update, do the same with the new file. To remove it: `sudo pacman -R filmdial`.
+
+### Building it yourself
 
     sudo pacman -S --needed base-devel git cmake qt6-base qt6-declarative qt6-svg qt6-wayland \
         libusb libgphoto2 perl-image-exiftool libjxl tesseract tesseract-data-eng
@@ -50,12 +64,9 @@ There's no package yet, so you build it. On Arch Linux and Omarchy:
     bin/build
     cmake --install build --prefix ~/.local
 
-Then open Filmdial from your app launcher. `libjxl` is only for JPEG XL export,
-and `tesseract` for reading recipes from pictures. Other distributions need the
-same, with Qt 6.
-
-To update: `git pull`, then the last two commands again. To remove it:
-`xargs rm < build/install_manifest.txt`.
+Other distributions need the same, with Qt 6. To update: `git pull`, then the
+last two commands again. To remove it: `xargs rm < build/install_manifest.txt`.
+Remove a copy you built before installing the package, or that one keeps opening.
 
 ## Use
 

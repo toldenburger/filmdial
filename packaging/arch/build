@@ -1,0 +1,22 @@
+#!/bin/bash
+# Builds the Arch package in a container of archlinux, from a source archive.
+# usage: build <source.tar.gz> <folder for the result>, as root.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)" archive="$(realpath "$1")" result="$(mkdir -p "$2" && realpath "$2")"
+work="$(mktemp -d)"
+cp "$here/PKGBUILD" "$work/"
+. "$work/PKGBUILD"
+cp "$archive" "$work/$pkgname-$pkgver.tar.gz"
+# The checksum goes in here: the archive only exists once the version does.
+sum="$(sha256sum "$archive" | cut -d' ' -f1)"
+sed -i "s/^sha256sums=.*/sha256sums=('$sum')/" "$work/PKGBUILD"
+
+pacman -Syu --noconfirm --needed base-devel namcap "${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}"
+id builder >/dev/null 2>&1 || useradd -m builder
+chown -R builder "$work"
+cd "$work"
+su builder -c "MAKEFLAGS=-j$(nproc) PKGDEST='$work' makepkg --noconfirm"
+su builder -c 'makepkg --printsrcinfo > .SRCINFO'
+namcap PKGBUILD "$pkgname-$pkgver-$pkgrel-x86_64.pkg.tar.zst" || true
+cp "$pkgname-$pkgver-$pkgrel-x86_64.pkg.tar.zst" PKGBUILD "$result/"
+cp .SRCINFO "$result/SRCINFO"
