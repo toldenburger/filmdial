@@ -32,6 +32,8 @@ bool Thumbnailer::has(const QString &rafPath) const {
 
 void Thumbnailer::make(const QStringList &rafPaths) {
     for (const QString &path : rafPaths) {
+        if (!Labeler::canRead(path))
+            continue;
         if (has(path))
             emit ready(path, previewFor(path));
         else if (!m_queue.contains(path) && !m_batch.contains(path))
@@ -44,6 +46,8 @@ void Thumbnailer::make(const QStringList &rafPaths) {
 void Thumbnailer::makeFirst(const QStringList &rafPaths) {
     QStringList missing;
     for (const QString &path : rafPaths) {
+        if (!Labeler::canRead(path))
+            continue;
         m_queue.removeOne(path);
         if (has(path))
             emit ready(path, previewFor(path));

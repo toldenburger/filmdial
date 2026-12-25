@@ -49,6 +49,8 @@ void Labeler::label(const QList<File> &files) {
     QList<Label> labels;
     QHash<int, Label> made;
     for (File file : files) {
+        if (!canRead(file.path))
+            continue;
         if (file.changed == 0)
             file.changed = QFileInfo(file.path).lastModified().toMSecsSinceEpoch();
         const auto known = m_read.constFind(file.path);
@@ -134,7 +136,8 @@ void Labeler::next() {
     // Saturation tags with other codes, and exiftool would prefer those.
     for (const QString &tag : Recipe::exifTags())
         args << "-FujiFilm:" + tag;
-    // File names go through stdin (-@ -), so none is ever read as an option.
+    // File names go through stdin (-@ -), any number of them. canRead() keeps
+    // out the ones that could pass for options.
     args << "-@" << "-";
     connect(m_running, &QProcess::finished, this, [this, batch](int, QProcess::ExitStatus) {
         QProcess *done = m_running;

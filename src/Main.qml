@@ -30,6 +30,7 @@ ApplicationWindow {
                 color: win.filmColor(chip.film)
             }
             Label {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 id: chipText
                 objectName: "chipText"
@@ -44,6 +45,7 @@ ApplicationWindow {
 
     // Who made a recipe, leading to the page it's from.
     component Credit: Label {
+        textFormat: Text.PlainText  // names are never markup
         id: credit
         property var recipe: ({})
         readonly property string page: backend.webAddress(recipe.link || "")
@@ -254,6 +256,7 @@ ApplicationWindow {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
     component Step: Label {
+        textFormat: Text.PlainText  // names are never markup
         property bool usable: true
         property bool hot: false
         width: 32
@@ -581,6 +584,7 @@ ApplicationWindow {
         }
     }
     component PaneTitle: Label {
+        textFormat: Text.PlainText  // names are never markup
         font.family: win.display
         font.pixelSize: 16
         elide: Text.ElideRight
@@ -592,6 +596,7 @@ ApplicationWindow {
     }
     // Words over a picture.
     component Caption: Label {
+        textFormat: Text.PlainText  // names are never markup
         padding: 6
         color: "white"
         font.pixelSize: 12
@@ -1685,6 +1690,7 @@ ApplicationWindow {
                                             Label {
                                                 visible: modelData.label === ""
                                                 Layout.fillWidth: true
+                                                textFormat: Text.PlainText
                                                 text: modelData.name
                                                 elide: Text.ElideRight
                                                 font.pixelSize: 12

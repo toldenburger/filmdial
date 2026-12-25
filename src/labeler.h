@@ -22,6 +22,11 @@ public:
     // shell's PATH has. `elsewhere` stands in for that folder in tests.
     static QString exiftool(const QString &elsewhere = "/usr/bin/vendor_perl");
 
+    // Whether exiftool can be given this path. It reads the names it's sent a
+    // line at a time, and takes a line that starts with a dash for an option,
+    // some of which run code: a name with a line break in it could do that.
+    static bool canRead(const QString &path) { return path.startsWith('/') && !path.contains('\n') && !path.contains('\r'); }
+
     explicit Labeler(const QString &cache, QObject *parent = nullptr) : QObject(parent), m_cache(cache) {}
     ~Labeler() override { keep(); }
 

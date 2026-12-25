@@ -1937,6 +1937,33 @@ private slots:
         QCOMPARE(make("empty.json")->savedCards().size(), 0);
     }
 
+    // A made-up file name can't pass an option to exiftool, or leave the library.
+    void trustsNoFileName() {
+        QTemporaryDir dir;
+        const QString root = QFileInfo(dir.path()).canonicalFilePath(), proof = root + "/ran";
+        const QString good = root + "/DSCF0001.RAF";
+        // exiftool runs what comes after -if.
+        const QString bad = root + "/a\n-if\nopen(F,'>ran')\nb.RAF";
+        const QString here = QDir::currentPath();
+        const auto restore = qScopeGuard([&] { QDir::setCurrent(here); });
+        QVERIFY(QDir::setCurrent(root));
+        QVERIFY(write(good, "raw") && write(bad, "raw"));
+        QVERIFY(Labeler::canRead(good) && !Labeler::canRead(bad) && !Labeler::canRead(root + "/a\rb.RAF") && !Labeler::canRead("-ver"));
+        const QString other = root + "/x\n" + good;
+        Labeler labeler(dir.filePath("labels.json"));
+        labeler.label({{bad}, {other}, {good}});
+        Thumbnailer thumbs(dir.filePath("previews"));
+        thumbs.make({bad, other, good});
+        thumbs.makeFirst({bad});
+        QTRY_VERIFY_WITH_TIMEOUT(!labeler.working(), 20000);
+        QTest::qWait(1000);
+        QVERIFY(!QFile::exists(proof));
+        const QDateTime taken(QDate(2026, 12, 20), QTime(12, 0));
+        const QString library = "/photos/library";
+        for (const char *name : {"DSCF0001.JPG", "../../DSCF0001.JPG", "/etc/DSCF0001.JPG"})
+            QCOMPARE(Importer::destinationFor({{}, name, 1, taken}, library), library + "/2026-12-20/DSCF0001.JPG");
+    }
+
     void findsExiftoolOffThePath() {
         QTemporaryDir dir;
         const QByteArray path = qgetenv("PATH");

@@ -54,8 +54,9 @@ QList<CardFile> listCard(const QString &dcim) {
     return files;
 }
 
+// Always in the library, whatever the camera calls the file.
 QString destinationFor(const CardFile &file, const QString &library) {
-    return library + "/" + file.modified.date().toString("yyyy-MM-dd") + "/" + file.name;
+    return library + "/" + file.modified.date().toString("yyyy-MM-dd") + "/" + QFileInfo(file.name).fileName();
 }
 
 bool isImported(const CardFile &file, const QString &library) {
