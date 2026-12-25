@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Welcome.qml">Welcome.qml</file>
+        <file alias="DepartureMono-Regular.otf">../share/departure_mono/DepartureMono-Regular.otf</file>
+        <file alias="filmdial.svg">../share/filmdial.svg</file>
+        <file alias="collection.json">collection.json</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>

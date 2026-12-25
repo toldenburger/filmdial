@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Filmdial
+Comment=Import photos from a Fujifilm camera, labelled with their recipe
+Exec=filmdial %f
+Icon=filmdial
+Terminal=false
+Categories=Utility;
+StartupWMClass=filmdial

@@ -1,0 +1,14 @@
+# probe dumps contain the camera serial number and settings backups
+probe_output/
+__pycache__/
+*.pyc
+build/
+.venv/
+*.RAF
+*.raf
+*.JPG
+*.jpg
+!docs/screenshots/*.jpg
+.env
+# Claude Code worktrees live inside the repo
+.claude/
