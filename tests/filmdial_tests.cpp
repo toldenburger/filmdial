@@ -1912,7 +1912,7 @@ private slots:
             return std::make_unique<Backend>(paths);
         };
         const QList<Slot> collection = Recipes::loadSlots(":/collection.json");
-        QVERIFY(collection.size() >= 14);
+        QVERIFY(collection.size() >= 9);
         QSet<int> numbers;
         QSet<QString> names;
         for (const Slot &s : collection) {

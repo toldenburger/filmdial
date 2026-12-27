@@ -78,7 +78,8 @@ The rest is in the [manual](docs/manual.md).
 
 ## About the recipes
 
-Filmdial starts with recipes by Danny Pestka, Michele Macaluso and me. Many more
+Filmdial starts with recipes by
+[Michele Macaluso](https://www.instagram.com/michelemacaluso__/) and me. Many more
 are on [Fuji X Weekly](https://fujixweekly.com),
 [film.recipes](https://film.recipes), Instagram and other places online. They
 belong to the people who made them, so each recipe says who that is. Is one of
@@ -97,6 +98,8 @@ To the people who worked out how Fujifilm's cameras talk; they're named in
 [docs/research.md](docs/research.md). Want to change something yourself? See
 [docs/developing.md](docs/developing.md).
 
-MIT licensed.
+The app is MIT licensed. Recipes by others aren't part of that: they stay their
+makers', and are in Filmdial with their permission. Ask the maker before you put
+one in something else, or sell it.
 
 Made with [Claude](https://claude.com/claude-code).
