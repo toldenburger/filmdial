@@ -79,8 +79,9 @@ The rest is in the [manual](docs/manual.md).
 ## About the recipes
 
 Filmdial starts with recipes by
-[Michele Macaluso](https://www.instagram.com/michelemacaluso__/) and me. Many more
-are on [Fuji X Weekly](https://fujixweekly.com),
+[Michele Macaluso](https://www.instagram.com/michelemacaluso__/),
+[HiboOrOo](https://www.instagram.com/hibooroo/) and me. Many more are on
+[Fuji X Weekly](https://fujixweekly.com),
 [film.recipes](https://film.recipes), Instagram and other places online. They
 belong to the people who made them, so each recipe says who that is. Is one of
 them yours, and you'd rather not have it in Filmdial? Write to

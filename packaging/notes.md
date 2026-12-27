@@ -2,13 +2,13 @@ Film recipes for your Fujifilm camera, on Linux.
 
 New in this version:
 
-- Five recipes are out of the starter collection, because their makers haven't agreed to it yet, and one of them named the wrong maker. If you have them from 0.1.0, they stay in your own list.
-- Michele Macaluso's credit leads to Instagram.
-- The front page says that recipes stay their makers' and aren't covered by the app's license.
+- 18 recipes by [HiboOrOo](https://www.instagram.com/hibooroo/) are in the starter collection, with their permission: from Old Paper and Neopan Acros 100 II to Red Classic II. Thank you!
 
-**On Arch Linux and Omarchy**, download `filmdial-0.1.1-1-x86_64.pkg.tar.zst` below, then install it from the folder it's in:
+If you've used Filmdial before, your own list stays as it is.
 
-    sudo pacman -U filmdial-0.1.1-1-x86_64.pkg.tar.zst
+**On Arch Linux and Omarchy**, download `filmdial-0.1.2-1-x86_64.pkg.tar.zst` below, then install it from the folder it's in:
+
+    sudo pacman -U filmdial-0.1.2-1-x86_64.pkg.tar.zst
 
 It brings along what it needs. For reading recipes from pictures and for JPEG XL, add `sudo pacman -S tesseract tesseract-data-eng libjxl`.
 
