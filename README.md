@@ -80,6 +80,7 @@ The rest is in the [manual](docs/manual.md).
 
 Filmdial starts with recipes by
 [Michele Macaluso](https://www.instagram.com/michelemacaluso__/),
+[DANNYS.FRAMES](https://www.instagram.com/dannys.frames/),
 [HiboOrOo](https://www.instagram.com/hibooroo/) and me. Many more are on
 [Fuji X Weekly](https://fujixweekly.com),
 [film.recipes](https://film.recipes), Instagram and other places online. They
@@ -99,8 +100,9 @@ To the people who worked out how Fujifilm's cameras talk; they're named in
 [docs/research.md](docs/research.md). Want to change something yourself? See
 [docs/developing.md](docs/developing.md).
 
-The app is MIT licensed. Recipes by others aren't part of that: they stay their
-makers', and are in Filmdial with their permission. Ask the maker before you put
-one in something else, or sell it.
+The app is [MIT licensed](LICENSE). Recipes by others are excluded from that: they
+stay their makers', and are in Filmdial with their permission, which is for
+Filmdial only. Ask the maker before you put one in something else, or sell it. The
+details are in [LICENSE.recipes](LICENSE.recipes).
 
 Made with [Claude](https://claude.com/claude-code).

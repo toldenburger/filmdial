@@ -54,6 +54,6 @@ include(GNUInstallDirs)
 install(TARGETS filmdial RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/filmdial.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/filmdial.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/filmdial)
+install(FILES LICENSE LICENSE.recipes DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/filmdial)
 # The font compiled into the app has a license of its own (OFL).
 install(FILES share/departure_mono/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/filmdial RENAME LICENSE.departure_mono)
