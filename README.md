@@ -1,6 +1,6 @@
 # Filmdial
 
-Film recipes for your Fujifilm camera, on Linux.
+Film recipes for your Fujifilm camera, on Linux and Mac.
 
 Take a photo you already have, see it with any film recipe, and keep the ones you
 like. The camera makes every picture itself, over USB, so the colors are
@@ -55,7 +55,30 @@ exporting as JPEG XL.
 
 To update, do the same with the new file. To remove it: `sudo pacman -R filmdial`.
 
+### Mac
+
+New, and tested on an M1 iMac with macOS 26 and an X-S10. It's made for macOS 14.4
+and later, on Intel Macs too, but nobody has tried those yet. Let me know how it
+works on yours!
+
+Download `Filmdial-…-universal.dmg` from the
+[latest release](https://github.com/toldenburger/filmdial/releases/latest), open it
+and drag Filmdial onto Applications.
+
+- **The first time you open it**, macOS says it can't check the app, because it
+  isn't signed with a paid Apple developer account. Close that message, open
+  System Settings > Privacy & Security, scroll down to Security and click **Open
+  Anyway**. The button is there for about an hour after you tried to open the app.
+- **When macOS asks** whether Filmdial may use files on a removable volume, click
+  **Allow**. That's your camera.
+- **Close Photos, Image Capture and X RAW STUDIO** if Filmdial can't reach the camera.
+- Two extras come from [Homebrew](https://brew.sh): `brew install tesseract`, for
+  reading recipes from pictures, and `brew install jpeg-xl`, for exporting as JPEG XL.
+- Shortcuts use Command where this page and the manual say Ctrl.
+
 ### Building it yourself
+
+On Linux; for a Mac, see [docs/developing.md](docs/developing.md#macos).
 
     sudo pacman -S --needed base-devel git cmake qt6-base qt6-declarative qt6-svg qt6-wayland \
         libusb libgphoto2 perl-image-exiftool libjxl tesseract tesseract-data-eng

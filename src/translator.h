@@ -8,7 +8,8 @@
 #include <QTimer>
 #include <QTranslator>
 
-// Follows the language picked under Omarchy's Setup > Region > Language. Catalogs are
+// Follows the language picked under Omarchy's Setup > Region > Language, or on
+// macOS the system's language. Catalogs are
 // flat JSON objects from English source text to translation, one per Omarchy
 // language code (i18n/da.json, i18n/pt-BR.json), so QML keeps plain
 // qsTr("Save") and C++ keeps tr("Save"). A counted string,
@@ -29,6 +30,7 @@ public:
                       int n = -1) const override;
 
     static QString readLanguage(const QString &path);
+    static QString systemLanguage(const QStringList &languages, const QString &catalogDirectory);
     static QString pluralCategory(const QString &language, long long count);
     static QLocale formatLocale(const QString &language);
 
@@ -37,6 +39,7 @@ signals:
 
 private:
     void reload();
+    void use(const QString &language);
 
     QString m_languageFile;
     QString m_catalogDirectory;

@@ -1,6 +1,7 @@
 name: Release
 
-# A tag such as v0.1.0 makes the package and puts it on the Releases page.
+# A tag such as v0.1.0 makes the Arch package and the Mac's disk image,
+# and puts both on the Releases page.
 on:
   push:
     tags: ["v*"]
@@ -13,14 +14,12 @@ jobs:
     name: Arch package
     runs-on: ubuntu-latest
     container: archlinux:latest
-    permissions:
-      contents: write
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install git and gh
-        run: pacman -Syu --noconfirm --needed git github-cli
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
 
       - uses: actions/checkout@v4
 
@@ -36,11 +35,35 @@ jobs:
           curl -fsSL --retry 5 "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.tar.gz" -o "$RUNNER_TEMP/source.tar.gz"
           packaging/arch/build "$RUNNER_TEMP/source.tar.gz" result
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arch package
+          path: result/
+          if-no-files-found: error
+
+  macos:
+    uses: ./.github/workflows/macos.yml
+
+  # Only when both are there, so a release is never half of one.
+  publish:
+    name: Publish
+    needs: [arch, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: result
+          merge-multiple: true
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd result
-          sha256sum ./*.pkg.tar.zst > SHA256SUMS
+          sha256sum ./*.pkg.tar.zst ./*.dmg > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Filmdial ${GITHUB_REF_NAME#v}" \
-            --notes-file "$GITHUB_WORKSPACE/packaging/notes.md" ./*.pkg.tar.zst PKGBUILD SRCINFO SHA256SUMS
+            --notes-file "$GITHUB_WORKSPACE/packaging/notes.md" ./*.pkg.tar.zst ./*.dmg PKGBUILD SRCINFO SHA256SUMS

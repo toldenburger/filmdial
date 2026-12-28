@@ -27,6 +27,8 @@ QByteArray portalPathBytes(const QString &path) {
 
 } // namespace
 
+FilePicker *FilePicker::create(QObject *parent) { return new PortalFilePicker(parent); }
+
 PortalFilePicker::PortalFilePicker(QObject *parent) : FilePicker(parent) {}
 
 PortalFilePicker::~PortalFilePicker() {

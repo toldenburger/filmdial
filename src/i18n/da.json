@@ -473,5 +473,9 @@
   "Suggest recipes for a photo": "Foreslå opskrifter til et billede",
   "Adds a Suggest button to Four recipes. A model on this computer looks at the photo; the photo isn't sent anywhere else. You need a program such as llama.cpp, Ollama or LM Studio, with a model that can see pictures.": "Tilføjer knappen Foreslå til Fire opskrifter. En model på denne computer ser på billedet; det sendes ikke andre steder hen. Du skal bruge et program som llama.cpp, Ollama eller LM Studio med en model, der kan se billeder.",
   "Address of the model's server": "Adressen på modellens server",
-  "This has to be an address on this computer, such as http://127.0.0.1:8080.": "Det skal være en adresse på denne computer, for eksempel http://127.0.0.1:8080."
+  "This has to be an address on this computer, such as http://127.0.0.1:8080.": "Det skal være en adresse på denne computer, for eksempel http://127.0.0.1:8080.",
+  "macOS sees the camera but doesn't hand it over. Close other apps that use it, such as Photos, Image Capture or X RAW STUDIO, and plug the camera in again.": "macOS ser kameraet, men giver det ikke videre. Luk andre programmer, der bruger det, f.eks. Fotos, Billedoverførsel eller X RAW STUDIO, og tilslut kameraet igen.",
+  "macOS couldn't open the camera: %1. Close other apps that use it, such as Photos, Image Capture or X RAW STUDIO, and plug the camera in again.": "macOS kunne ikke åbne kameraet: %1. Luk andre programmer, der bruger det, f.eks. Fotos, Billedoverførsel eller X RAW STUDIO, og tilslut kameraet igen.",
+  "Reading a picture needs tesseract. Install it with Homebrew: brew install tesseract": "Det kræver tesseract at læse et billede. Installér det med Homebrew: brew install tesseract",
+  "JPEG XL export needs cjxl. Install it with Homebrew: brew install jpeg-xl": "Eksport som JPEG XL kræver cjxl. Installér det med Homebrew: brew install jpeg-xl"
 }

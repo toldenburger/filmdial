@@ -33,7 +33,7 @@ Outcome importFromCamera(PtpCamera &camera, const CardFile &file, const QString 
 enum class Outcome { Copied, AlreadyThere, Failed };
 
 // The DCIM folders of mounted Fujifilm cards under the given mount roots
-// (/run/media/<user> by default). A Fujifilm card has DCIM/<nnn>_FUJI.
+// (/run/media/<user> by default, /Volumes on macOS). A Fujifilm card has DCIM/<nnn>_FUJI.
 QStringList findCards(const QStringList &mountRoots);
 
 // Every photo and video on a card, oldest first.

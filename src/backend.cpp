@@ -24,8 +24,8 @@
 #include "labeler.h"
 #include "ptpcamera.h"
 #include "exporter.h"
+#include "filepicker.h"
 #include "kept.h"
-#include "portalfilepicker.h"
 #include "rawconvert.h"
 #include "recipetext.h"
 #include "textreader.h"
@@ -64,7 +64,7 @@ Backend::Backend(const Paths &paths, QObject *parent, FilePicker *picker)
     if (m_paths.recipesPath.isEmpty())
         m_paths.recipesPath = Recipes::defaultRecipesPath();
     if (!m_picker)
-        m_picker = new PortalFilePicker(this);
+        m_picker = FilePicker::create(this);
     connect(m_picker, &FilePicker::failed, this, [this](const QString &error) { setMessage(error); });
     connect(m_picker, &FilePicker::folderChosen, this, [this](const QString &path, FilePicker::Purpose purpose) {
         if (purpose == FilePicker::AddToLibrary) {
@@ -196,7 +196,12 @@ Backend::~Backend() {
     // Let a running camera job finish before the members it reports to go;
     // of a selection, that's the photo it's at.
     stopConverting();
-    m_cameraThread.waitForDone();
+#ifdef Q_OS_MACOS
+    // Waiting runs the event loop there, and nothing may start a new job.
+    blockSignals(true);
+    m_previewTimer->stop();
+#endif
+    PtpLink::waitForDone(m_cameraThread);
     m_textThread.waitForDone();
     if (m_stopReading)
         *m_stopReading = true;

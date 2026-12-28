@@ -7,6 +7,8 @@
 #include <QProcess>
 #include <QSet>
 
+#include "programs.h"
+
 namespace Exporter {
 
 namespace {
@@ -28,8 +30,16 @@ bool isJpeg(const QFileInfo &info) {
 // The RAF named `base` in `dir`, whatever the case of its extension.
 QString rawNamed(const QDir &dir, const QString &base) {
     for (const char *suffix : {".RAF", ".raf"})
-        if (QFileInfo::exists(dir.filePath(base + suffix)))
+        if (QFileInfo::exists(dir.filePath(base + suffix))) {
+#ifdef Q_OS_MACOS
+            // DSCF0101.RAF exists there when the file is DSCF0101.raf. Its own
+            // name is the one the folders know the photo by.
+            const QStringList names = dir.entryList({base + suffix}, QDir::Files);
+            if (names.size() == 1)
+                return dir.filePath(names.first());
+#endif
             return dir.filePath(base + suffix);
+        }
     return {};
 }
 
@@ -142,10 +152,14 @@ QString run(const Job &job, const QString &folder, QString *error, int quality) 
         // --lossless_jpeg=0 re-encodes the pixels (smaller) rather than
         // repacking the JPEG; --compress_boxes=0 keeps the EXIF, with the
         // camera's recipe in it, readable by exiftool and photo apps.
-        cjxl.start("cjxl", {"--lossless_jpeg=0", "-q", QString::number(quality), "--compress_boxes=0",
+        cjxl.start(Programs::path("cjxl"), {"--lossless_jpeg=0", "-q", QString::number(quality), "--compress_boxes=0",
                             job.source, part});
         if (!cjxl.waitForStarted()) {
+#ifdef Q_OS_MACOS
+            *error = Text::tr("JPEG XL export needs cjxl. Install it with Homebrew: brew install jpeg-xl");
+#else
             *error = Text::tr("JPEG XL export needs cjxl, from the libjxl package");
+#endif
             return {};
         }
         cjxl.waitForFinished(-1);

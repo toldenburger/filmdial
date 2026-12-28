@@ -12,7 +12,11 @@
 
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
+#ifdef Q_OS_MACOS
+      m_languageFile(languageFile),
+#else
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
+#endif
       m_catalogDirectory(catalogDirectory) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
@@ -48,6 +52,17 @@ QString Translator::readLanguage(const QString &path) {
     const QString code = QString::fromUtf8(file.readLine()).trimmed();
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
     return valid.match(code).hasMatch() ? code : "en";
+}
+
+// The first of the user's languages there is a catalog for, else English. The
+// region stays on, since dates and numbers go by it; a script does not.
+QString Translator::systemLanguage(const QStringList &languages, const QString &catalogDirectory) {
+    for (const QString &tag : languages) {
+        const QStringList parts = tag.split('-');
+        if (QFile::exists(catalogDirectory + "/" + parts.first() + ".json"))
+            return parts.size() > 1 && parts.last().size() == 2 ? parts.first() + "-" + parts.last() : parts.first();
+    }
+    return "en";
 }
 
 // CLDR cardinal plural categories for whole counts, for Omarchy's languages
@@ -118,6 +133,13 @@ void Translator::reload() {
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
 
+    // Without a file, as on macOS, it's the system's language, and a change
+    // of that counts from the next start, as in other apps there.
+    if (m_languageFile.isEmpty()) {
+        use(systemLanguage(QLocale::system().uiLanguages(), m_catalogDirectory));
+        return;
+    }
+
     // omarchy-language replaces the file, which drops it from the watch, and a
     // first pick creates it, and maybe its directory; watch the nearest
     // existing directory too and re-arm every time.
@@ -128,8 +150,11 @@ void Translator::reload() {
     if (QFileInfo::exists(m_languageFile))
         m_watcher.addPath(m_languageFile);
 
+    use(readLanguage(m_languageFile));
+}
+
+void Translator::use(const QString &language) {
     // Catalogs are compiled in, so only a different language needs a reload.
-    const QString language = readLanguage(m_languageFile);
     if (language == this->language())
         return;
 

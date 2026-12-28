@@ -5,12 +5,12 @@
 #include <QPainter>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QStandardPaths>
 
 #include <algorithm>
 #include <memory>
 #include <vector>
 
+#include "programs.h"
 #include "recipe.h"
 
 namespace TextReader {
@@ -105,7 +105,7 @@ std::unique_ptr<QProcess> start(const QImage &image, const char *layout, bool ta
     QStringList arguments{"stdin", "stdout", "--psm", layout, "-l", "eng"};
     if (table)
         arguments << "tsv";
-    process->start("tesseract", arguments);
+    process->start(Programs::path("tesseract"), arguments);
     process->write(png(image));
     process->closeWriteChannel();
     return process;
@@ -134,8 +134,12 @@ Reading read(const QImage &picture, QString *error) {
         *error = QObject::tr("That isn't a picture Filmdial can read");
         return {};
     }
-    if (QStandardPaths::findExecutable("tesseract").isEmpty()) {
+    if (!Programs::has("tesseract")) {
+#ifdef Q_OS_MACOS
+        *error = QObject::tr("Reading a picture needs tesseract. Install it with Homebrew: brew install tesseract");
+#else
         *error = QObject::tr("Reading a picture needs tesseract. Install the packages tesseract and tesseract-data-eng.");
+#endif
         return {};
     }
     // A see-through picture has its text on white.

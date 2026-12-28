@@ -5,12 +5,12 @@
 #include <QList>
 #include <QString>
 
-#include <functional>
+#include <memory>
+
+#include "ptplink.h"
 
 class QCryptographicHash;
 class QIODevice;
-struct libusb_context;
-struct libusb_device_handle;
 
 // What reading and writing custom slots needs from a camera: device
 // properties by value. A separate interface so tests can stand in a fake
@@ -25,7 +25,7 @@ public:
     virtual bool settingsBackup(QByteArray *data, QString *error) = 0;
 };
 
-// A PTP session with a Fujifilm camera over USB, through libusb. Calls block,
+// A PTP session with a Fujifilm camera over USB, through a PtpLink. Calls block,
 // so use it from a worker thread, one session at a time: the camera answers
 // one program only. Protocol notes are in docs/research.md.
 class PtpCamera : public SlotCamera {
@@ -80,19 +80,9 @@ public:
     static QString responseName(quint16 code);
 
 private:
-    // One transaction: command, an optional data phase either way, response.
-    // Incoming data goes to `sink` chunk by chunk when given, else to `in`.
     quint16 transaction(quint16 op, const QList<quint32> &params, const QByteArray *out, QByteArray *in,
-                        const std::function<bool(const char *, int)> &sink = {}, unsigned timeout = 10000);
-    bool writeAll(const QByteArray &bytes, unsigned timeout);
-    int readSome(unsigned char *buffer, int size, unsigned timeout);
+                        const PtpLink::Sink &sink = {}, unsigned timeout = 10000);
 
-    libusb_context *m_context = nullptr;
-    libusb_device_handle *m_handle = nullptr;
-    int m_interface = -1;
-    unsigned char m_in = 0;
-    unsigned char m_out = 0;
-    int m_maxPacket = 512;
-    quint32 m_transaction = 0;
+    std::unique_ptr<PtpLink> m_link;
     QString m_usbError;
 };

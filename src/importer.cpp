@@ -220,7 +220,11 @@ QString defaultLibrary() {
 }
 
 QStringList defaultMountRoots() {
+#ifdef Q_OS_MACOS
+    return {"/Volumes"};
+#else
     return {"/run/media/" + qEnvironmentVariable("USER"), "/media/" + qEnvironmentVariable("USER")};
+#endif
 }
 
 } // namespace Importer

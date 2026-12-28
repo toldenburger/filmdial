@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QStringList>
 
+#include "programs.h"
 #include "recipe.h"
 
 class QProcess;
@@ -20,7 +21,7 @@ class Labeler : public QObject {
 public:
     // The program: on the PATH, or where Arch keeps it, which only a login
     // shell's PATH has. `elsewhere` stands in for that folder in tests.
-    static QString exiftool(const QString &elsewhere = "/usr/bin/vendor_perl");
+    static QString exiftool(const QStringList &elsewhere = Programs::folders());
 
     // Whether exiftool can be given this path. It reads the names it's sent a
     // line at a time, and takes a line that starts with a dash for an option,

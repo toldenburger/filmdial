@@ -1,0 +1,67 @@
+name: macOS
+
+# Builds the Mac version, tests it, and keeps the disk image with the run.
+on:
+  workflow_dispatch:
+  # The release makes its disk image this way too.
+  workflow_call:
+  pull_request:
+  push:
+    # A push to a branch called macos tries it before it's on main, the only
+    # place a workflow can be started from by hand.
+    branches: [main, master, macos]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Build, test and package
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      QT_VERSION: 6.12.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install what the app calls
+        run: brew install exiftool jpeg-xl tesseract
+
+      - name: Install Qt
+        # Qt's own build, not Homebrew's: it's for older versions of macOS and
+        # for Intel too, where Homebrew's is for this very system only.
+        run: |
+          pipx run --spec aqtinstall==3.3.0 aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$RUNNER_TEMP/qt"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: bin/build
+
+      - name: Test
+        run: bin/test
+
+      - name: Package
+        # Also when a test fails: the image is there to try things with.
+        if: ${{ !cancelled() }}
+        env:
+          CMAKE_OSX_ARCHITECTURES: arm64;x86_64
+          CMAKE_OSX_DEPLOYMENT_TARGET: "14.4"
+        run: packaging/macos/build result
+
+      - name: Open the packaged app and take its picture
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        # Without Homebrew's folders and with no Qt but its own, as from Finder.
+        run: |
+          hdiutil attach result/*.dmg -mountpoint "$RUNNER_TEMP/image" -nobrowse
+          mkdir "$RUNNER_TEMP/library"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin FILMDIAL_LIBRARY="$RUNNER_TEMP/library" QT_FORCE_STDERR_LOGGING=1 \
+            OMARCHY_LOOK_SCREENSHOT="$PWD/result/window.png" "$RUNNER_TEMP/image/Filmdial.app/Contents/MacOS/Filmdial"
+          test -s result/window.png
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Filmdial for macOS
+          path: result/
+          if-no-files-found: error

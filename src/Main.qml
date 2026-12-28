@@ -863,6 +863,8 @@ ApplicationWindow {
     Shortcut { sequence: "F"; enabled: win.recipeInList && !win.typing; onActivated: win.toggleFavorite(backend.savedEditor.current) }
     Shortcut { sequence: "Ctrl+D"; enabled: win.page === "camera" && backend.editor.names.length > 0; onActivated: backend.saveSlotAsRecipe() }
     Shortcut { sequence: "Delete"; enabled: win.recipeInList && !win.typing; onActivated: deleteDialog.open() }
+    // A Mac laptop has no Delete key; there Command with Backspace deletes.
+    Shortcut { sequence: "Ctrl+Backspace"; enabled: backend.mac && win.recipeInList && !win.typing; onActivated: deleteDialog.open() }
     Shortcut { sequence: "Ctrl+R"; enabled: win.editing && win.canPreview && !backend.previewing; onActivated: backend.renderPreview() }
     Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.editing && win.canKeep; onActivated: win.savePhoto() }
     Shortcut { sequence: "Ctrl+V"; enabled: win.editing && !win.typing && !pasteDialog.visible; onActivated: pasteDialog.open() }
@@ -875,6 +877,7 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: win.page === "photos" && win.selection.length === 0 && backend.photos.filtered; onActivated: win.showRecipe("") }
     Shortcut { sequence: "F"; enabled: !win.typing && win.subject.length > 0; onActivated: backend.toggleStars(win.subject) }
     Shortcut { sequence: "Delete"; enabled: !win.typing && win.subject.length > 0 && !backend.trashing; onActivated: win.askTrash() }
+    Shortcut { sequence: "Ctrl+Backspace"; enabled: backend.mac && !win.typing && win.subject.length > 0 && !backend.trashing; onActivated: win.askTrash() }
     Shortcut { sequences: ["Backspace", "Alt+Up"]; enabled: win.page === "photos" && !win.typing && backend.place !== ""; onActivated: win.goUp() }
     Shortcut { sequence: "Ctrl+A"; enabled: win.page === "photos" && !win.typing; onActivated: win.selection = backend.photos.paths() }
     Shortcut { sequence: "Ctrl+E"; enabled: win.page === "photos" && win.selection.length > 0 && !backend.exporting; onActivated: exportDialog.open() }
@@ -4405,7 +4408,8 @@ ApplicationWindow {
                         readonly property var looks: ["filmbox", "darkroom", "paper", "desktop"]
                         objectName: "look"
                         Layout.fillWidth: true
-                        options: [{ text: qsTr("Film box") }, { text: qsTr("Darkroom") }, { text: qsTr("Paper") }, { text: qsTr("Desktop") }]
+                        // macOS has no themes to follow.
+                        options: [{ text: qsTr("Film box") }, { text: qsTr("Darkroom") }, { text: qsTr("Paper") }].concat(backend.mac ? [] : [{ text: qsTr("Desktop") }])
                         currentIndex: looks.indexOf(settingsDialog.settings.look)
                         onActivated: index => settingsDialog.settings.look = looks[index]
                     }
@@ -4690,7 +4694,7 @@ ApplicationWindow {
                     spacing: 12
                     Label {
                         Layout.preferredWidth: 116
-                        text: modelData.keys
+                        text: backend.keys(modelData.keys)
                         color: theme.accent
                         font.pixelSize: 13
                         font.weight: Font.DemiBold

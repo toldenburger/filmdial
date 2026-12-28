@@ -1,0 +1,112 @@
+#!/bin/bash
+# Builds Filmdial.app and puts it in a disk image: on a Mac only.
+# usage: packaging/macos/build <folder for the result>
+# Needs Xcode's command line tools, cmake and Qt 6. CMAKE_PREFIX_PATH says
+# where Qt is, unless it's Homebrew's; CMAKE_OSX_DEPLOYMENT_TARGET is the oldest
+# macOS it's for, which can't be older than the one its Qt is for. With Qt's own
+# build of Qt, CMAKE_OSX_ARCHITECTURES="arm64;x86_64" makes it for Intel too.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+mkdir -p "$1"
+result="$(cd "$1" && pwd)"
+build="$root/build/macos"
+target="${CMAKE_OSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1).0}"
+: "${CMAKE_PREFIX_PATH:=$(brew --prefix 2>/dev/null || true)}"
+export CMAKE_PREFIX_PATH
+
+# exiftool goes along inside: nothing works without it, and it's plain Perl,
+# which macOS has. tesseract and cjxl are for extras and bring some twenty
+# libraries, so those stay with Homebrew. The checksum is Homebrew's too.
+exiftool_version=13.68
+exiftool_sum=5924f8d1c12f1ac2327eaa0fc59516506d3ae14fdaf5e691b025a0946c2453ef
+
+cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$target"
+cmake --build "$build" --target filmdial -j"$(sysctl -n hw.ncpu)"
+
+# A fresh copy each time: macdeployqt changes the app it's given.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+app="$work/image/Filmdial.app"
+mkdir -p "$work/image"
+cp -R "$build/Filmdial.app" "$app"
+
+archive="$work/exiftool.tar.gz"
+curl -fsSL --retry 5 -o "$archive" \
+    "https://cpan.metacpan.org/authors/id/E/EX/EXIFTOOL/Image-ExifTool-$exiftool_version.tar.gz"
+echo "$exiftool_sum  $archive" | shasum -a 256 -c -
+tar -xzf "$archive" -C "$work"
+resources="$app/Contents/Resources"
+mkdir -p "$resources/exiftool" "$resources/licenses"
+cp -R "$work/Image-ExifTool-$exiftool_version/exiftool" "$work/Image-ExifTool-$exiftool_version/lib" "$resources/exiftool/"
+# By its full path: a Perl from Homebrew may be there now and gone later.
+sed -i '' '1s|^#!.*|#!/usr/bin/perl|' "$resources/exiftool/exiftool"
+cp "$work/Image-ExifTool-$exiftool_version/README" "$resources/licenses/exiftool.txt"
+cp "$root/LICENSE" "$resources/licenses/filmdial.txt"
+cp "$root/LICENSE.recipes" "$resources/licenses/recipes.txt"
+cp "$root/share/departure_mono/LICENSE" "$resources/licenses/departure_mono.txt"
+
+# With Homebrew's Qt it prints "Cannot resolve rpath" for modules the app
+# doesn't use, and goes on.
+qt="${CMAKE_PREFIX_PATH%%[;:]*}"
+"$qt/bin/macdeployqt" "$app" -qmldir="$root/src" -libpath="$qt/lib" -no-codesign
+chmod -R u+w "$app"
+
+# What a program or library in the app needs that is neither in it nor part of
+# macOS: it would work on this Mac and on no other.
+lacks() {
+  otool -L "$1" | sed -n 's/^[[:space:]]\(.*\) (compatibility.*/\1/p' | sort -u | while IFS= read -r library; do
+    case "$library" in
+      /usr/lib/*|/System/*|@executable_path/*|@loader_path/*) ;;
+      # Its first line is its own name.
+      */"$(basename "$1")") ;;
+      @rpath/*) [ -e "$app/Contents/Frameworks/${library#@rpath/}" ] || echo "$library" ;;
+      *) echo "$library" ;;
+    esac
+  done
+}
+# Of two copies of Qt in one program the second crashes it, so nothing may go
+# looking for libraries outside the app.
+stay_inside() {
+  otool -l "$1" | sed -n '/LC_RPATH/,/path /s/^ *path \(.*\) (offset.*/\1/p' | sort -u | while IFS= read -r folder; do
+    case "$folder" in /*) install_name_tool -delete_rpath "$folder" "$1" ;; esac
+  done
+}
+find "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/PlugIns" -type f > "$work/files"
+broken=0
+while IFS= read -r binary; do
+  file -b "$binary" | grep -q '^Mach-O' || continue
+  if [ -n "$(lacks "$binary")" ]; then
+    echo "${binary#"$app/"} needs, and the app doesn't have: $(lacks "$binary" | tr '\n' ' ')" >&2
+    # A plugin for a module that isn't there is one the app doesn't use.
+    case "$binary" in
+      */libqcocoa.dylib) broken=1 ;;
+      */PlugIns/*) rm "$binary"; echo "  left out" >&2; continue ;;
+      *) broken=1 ;;
+    esac
+  fi
+  stay_inside "$binary"
+done < "$work/files"
+# QML modules reach their plugin through a link.
+find "$app" -type l ! -exec test -e {} \; -delete
+if [ "$broken" = 1 ]; then
+  exit 1
+fi
+
+# Apple's chips run nothing without a signature. This one, without a paid
+# developer account, names nobody, so macOS still asks at the first start.
+# From the inside out; the last one covers everything.
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
+
+# It starts, with nothing but what's inside.
+env -i HOME="$HOME" PATH=/usr/bin:/bin "$app/Contents/MacOS/Filmdial" --version
+env -i PATH=/usr/bin:/bin "$resources/exiftool/exiftool" -ver
+
+ln -s /Applications "$work/image/Applications"
+version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
+chips="$(lipo -archs "$app/Contents/MacOS/Filmdial")"
+case "$chips" in *" "*) chips=universal ;; esac
+image="$result/Filmdial-$version-$chips.dmg"
+rm -f "$image"
+hdiutil create -volname Filmdial -srcfolder "$work/image" -format UDZO -ov "$image"
+shasum -a 256 "$image"

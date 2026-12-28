@@ -8,7 +8,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
-#include <QStandardPaths>
 #include <QSaveFile>
 
 #include <utility>
@@ -27,11 +26,8 @@ Labeler::Label labelOf(const QString &path, const QJsonObject &tags, const QList
 
 } // namespace
 
-QString Labeler::exiftool(const QString &elsewhere) {
-    QString found = QStandardPaths::findExecutable("exiftool");
-    if (found.isEmpty())
-        found = QStandardPaths::findExecutable("exiftool", {elsewhere});
-    return found.isEmpty() ? QString("exiftool") : found;
+QString Labeler::exiftool(const QStringList &elsewhere) {
+    return Programs::path("exiftool", elsewhere);
 }
 
 QList<Labeler::Label> Labeler::labelsFrom(const QByteArray &json, const QList<Slot> &slotList) {

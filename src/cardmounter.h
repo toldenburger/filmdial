@@ -6,6 +6,7 @@
 
 // Mounts the card of a Fujifilm camera in USB CARD READER mode, through
 // UDisks2 like a file manager would, so it lands under /run/media/<user>.
+// On macOS the system does that itself, under /Volumes.
 // Only the camera's own filesystems are touched, never other drives.
 class CardMounter : public QObject {
     Q_OBJECT

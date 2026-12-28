@@ -17,10 +17,13 @@
 
 #include <memory>
 
+#ifdef __GLIBC__
 #include <malloc.h>
+#endif
 
 #include "backend.h"
 #include "cli.h"
+#include "fileopener.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -52,10 +55,12 @@ void wakeVulkan() {
 } // namespace
 
 int main(int argc, char *argv[]) {
+#ifdef __GLIBC__
     // Pictures come and go by the megabyte. glibc learns to keep blocks of
     // that size in its heap, where they leave holes it can't give back; with
     // a fixed limit each goes straight back to the system.
     mallopt(M_MMAP_THRESHOLD, 256 * 1024);
+#endif
     // Commands need no display, so they start no GUI.
     {
         QStringList args;
@@ -88,8 +93,11 @@ int main(int argc, char *argv[]) {
     // Matches the window to filmdial.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
+    // On macOS the bundle has the icon, in the shape the Dock wants.
+#ifndef Q_OS_MACOS
     app.setDesktopFileName("filmdial");
     app.setWindowIcon(QIcon::fromTheme("filmdial", QIcon(":/filmdial.svg")));
+#endif
 
     QQuickStyle::setStyle("Material");
 
@@ -117,6 +125,14 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    FileOpener opener([&backend, &engine](const QString &path) {
+        if (!QFileInfo(path).isFile())
+            return;
+        backend.setViewing(QFileInfo(path).absoluteFilePath());
+        engine.rootObjects().constFirst()->setProperty("page", "viewer");
+    });
+    app.installEventFilter(&opener);
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

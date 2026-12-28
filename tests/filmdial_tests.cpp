@@ -29,9 +29,12 @@
 
 #include "advisor.h"
 #include "backend.h"
+#include "devicewatcher.h"
 #include "exporter.h"
+#include "fileopener.h"
 #include "filepicker.h"
 #include "importer.h"
+#include "keynames.h"
 #include "labeler.h"
 #include "ptpcamera.h"
 #include "rawconvert.h"
@@ -100,7 +103,7 @@ QStringList placeholders(const QString &text) {
 // single quotes count. A text that isn't a literal can't be in a catalog.
 QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
     QMap<QString, bool> found;
-    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
+    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.mm", "*.h"}, QDir::Files)) {
         QFile file(info.filePath());
         if (!file.open(QIODevice::ReadOnly))
             continue;
@@ -297,6 +300,9 @@ class FilmdialTests : public QObject {
 
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
+
+    // Numbers are otherwise written the way this computer's language does.
+    void init() { QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates)); }
 
     void photoModelGroupsByDayNewestFirst() {
         QTemporaryDir library;
@@ -1964,18 +1970,43 @@ private slots:
             QCOMPARE(Importer::destinationFor({{}, name, 1, taken}, library), library + "/2026-12-20/DSCF0001.JPG");
     }
 
+    // How a command goes to the camera, and the code read back from its answer.
+    void ptpContainers() {
+        const QByteArray command = PtpLink::container(PtpLink::kCommand, 0x1016, 7, {0xD18C});
+        QCOMPARE(command.toHex(), QByteArray("100000000100161007000000" "8cd10000"));
+        // With data, the length counts it though it follows separately.
+        QCOMPARE(PtpLink::container(PtpLink::kData, 0x1016, 7, {}, "ab").toHex(), QByteArray("0e0000000200161007000000" "6162"));
+        QCOMPARE(PtpLink::responseCode(PtpLink::container(PtpLink::kResponse, 0x2001, 9, {})), quint16(0x2001));
+        QCOMPARE(PtpLink::responseCode(PtpLink::container(PtpLink::kResponse, 0x200A, 9, {1, 2})), quint16(0x200A));
+        QCOMPARE(PtpLink::responseCode(command), quint16(0));
+        QCOMPARE(PtpLink::responseCode({}), quint16(0));
+    }
+
+    // Which mode the camera is in, from a stand-in for sysfs.
+    void readsTheCamerasMode() {
+        QTemporaryDir dir;
+        QCOMPARE(DeviceWatcher::fujiCameraMode(dir.path()), DeviceWatcher::CameraMode::None);
+        QVERIFY(QDir(dir.path()).mkpath("4-1/4-1:1.0"));
+        for (const auto &[name, value] : {std::pair{"idVendor", "04cb"}, {"busnum", "4"}, {"devnum", "12"}, {"4-1:1.0/bInterfaceClass", "06"}})
+            QVERIFY(write(dir.path() + "/4-1/" + name, QByteArray(value) + "\n"));
+        QCOMPARE(DeviceWatcher::fujiCameraMode(dir.path()), DeviceWatcher::CameraMode::Ptp);
+        QCOMPARE(DeviceWatcher::fujiDevice(dir.path()), QString("4-12"));
+        QVERIFY(write(dir.path() + "/4-1/4-1:1.0/bInterfaceClass", "08\n"));
+        QCOMPARE(DeviceWatcher::fujiCameraMode(dir.path()), DeviceWatcher::CameraMode::CardReader);
+    }
+
     void findsExiftoolOffThePath() {
         QTemporaryDir dir;
         const QByteArray path = qgetenv("PATH");
         const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
         qputenv("PATH", dir.path().toUtf8());
-        QCOMPARE(Labeler::exiftool(dir.path() + "/perl"), QString("exiftool"));
+        QCOMPARE(Labeler::exiftool({dir.path() + "/perl"}), QString("exiftool"));
         QVERIFY(QDir(dir.path()).mkpath("perl") && write(dir.path() + "/perl/exiftool", "#!/bin/sh\n"));
         QVERIFY(QFile::setPermissions(dir.path() + "/perl/exiftool", QFile::ReadOwner | QFile::ExeOwner));
-        QCOMPARE(Labeler::exiftool(dir.path() + "/perl"), dir.path() + "/perl/exiftool");
+        QCOMPARE(Labeler::exiftool({dir.path() + "/perl"}), dir.path() + "/perl/exiftool");
         // One on the PATH comes first.
         QVERIFY(QFile::copy(dir.path() + "/perl/exiftool", dir.path() + "/exiftool"));
-        QCOMPARE(Labeler::exiftool(dir.path() + "/perl"), dir.path() + "/exiftool");
+        QCOMPARE(Labeler::exiftool({dir.path() + "/perl"}), dir.path() + "/exiftool");
     }
 
     // What exiftool read is kept: the next start reads only what changed.
@@ -2682,6 +2713,8 @@ private slots:
         QLocalSocket *hyprland = events.nextPendingConnection();
         QTRY_COMPARE(lines(hypr.filePath("calls")), 2);
         QTRY_COMPARE(theme.radius(), 4);
+        // The second answer may still be on its way.
+        QTest::qWait(500);
 
         QVERIFY(write(hypr.filePath("response.json"), "{\"int\":10}"));
         QTest::qWait(300);
@@ -2738,6 +2771,43 @@ private slots:
         QVERIFY(QDir(dir.path()).mkpath("omarchy"));
         QVERIFY(write(dir.path() + "/omarchy/language", "da\n"));
         QTRY_COMPARE(translator.translate("Main", "Save"), QString("Gem"));
+    }
+
+    // macOS has no language file: the app takes the first of the user's
+    // languages it knows, with the region its dates go by.
+    void translatorPicksASystemLanguage() {
+        QTemporaryDir dir;
+        for (const char *code : {"en", "da", "zh"})
+            QVERIFY(write(dir.path() + "/" + code + ".json", "{}"));
+        const auto picked = [&](const QStringList &languages) { return Translator::systemLanguage(languages, dir.path()); };
+        QCOMPARE(picked({"da-DK", "en-US"}), QString("da-DK"));
+        QCOMPARE(picked({"de-DE", "en-GB", "da-DK"}), QString("en-GB"));
+        QCOMPARE(picked({"zh-Hans-CN"}), QString("zh-CN"));
+        QCOMPARE(picked({"zh-Hans"}), QString("zh"));
+        QCOMPARE(picked({"da"}), QString("da"));
+        QCOMPARE(picked({"de-DE"}), QString("en"));
+        QCOMPARE(picked({}), QString("en"));
+    }
+
+    void namesKeysAsAMacDoes() {
+        QCOMPARE(keyNames("Ctrl+Shift+C", false), QString("Ctrl+Shift+C"));
+        QCOMPARE(keyNames("Ctrl+Shift+C", true), QString("⇧⌘C"));
+        QCOMPARE(keyNames("Ctrl+,", true), QString("⌘,"));
+        QCOMPARE(keyNames("Ctrl+Enter", true), QString("⌘↩"));
+        QCOMPARE(keyNames("Delete", true), QString("⌘⌫"));
+        QCOMPARE(keyNames("Space", true), QString("Space"));
+    }
+
+    void opensAPhotoTheSystemHandsIt() {
+        QStringList opened;
+        FileOpener opener([&](const QString &path) { opened << path; });
+        QObject app;
+        app.installEventFilter(&opener);
+        QFileOpenEvent photo(QString("/photos/DSCF0001.RAF"));
+        QCoreApplication::sendEvent(&app, &photo);
+        QFileOpenEvent link(QUrl("https://example.org/"));
+        QCoreApplication::sendEvent(&app, &link);
+        QCOMPARE(opened, QStringList{"/photos/DSCF0001.RAF"});
     }
 
     void translatorPicksPluralForms() {

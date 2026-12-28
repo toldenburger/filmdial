@@ -232,7 +232,7 @@ ColumnLayout {
         Page {
             lines: [
                 qsTr("Keep the picture with %1, or open a photo and press %2.").arg(welcome.named(qsTr("Save photo"))).arg(welcome.named(qsTr("Convert on camera"))),
-                qsTr("On the Recipes page, paste one with %1 as text or a picture. Star the best, and send one to C1, C2, C3 or C4.").arg(welcome.named("Ctrl+V")),
+                qsTr("On the Recipes page, paste one with %1 as text or a picture. Star the best, and send one to C1, C2, C3 or C4.").arg(welcome.named(backend.keys("Ctrl+V"))),
                 qsTr("Press %1 for all shortcuts, and to see this introduction again.").arg(welcome.named("?"))
             ]
             Row {

@@ -214,6 +214,13 @@ void Theme::reload() {
     const auto paths = m_watcher.files() + m_watcher.directories();
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
+#ifdef Q_OS_MACOS
+    // Omarchy won't come, and macOS watches a folder with all that's in it,
+    // which here would be the whole home folder.
+    const bool watched = m_directory != QDir::homePath() + "/.local/state/omarchy/current";
+#else
+    constexpr bool watched = true;
+#endif
 
     // A theme switch replaces symlinks and files, so watch the parents too and
     // re-arm after every change. Watching the nearest existing ancestor means
@@ -225,7 +232,7 @@ void Theme::reload() {
                            m_directory + "/theme", m_directory + "/theme/colors.toml"};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
-        if (QFileInfo::exists(path))
+        if (watched && QFileInfo::exists(path))
             m_watcher.addPath(path);
 
     const Palette own = ownLook(m_look);

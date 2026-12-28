@@ -40,6 +40,10 @@ QStringList CardMounter::unmountedFujiFilesystems(const QJsonArray &blockdevices
 }
 
 void CardMounter::mountCards() {
+#ifdef Q_OS_MACOS
+    // macOS mounts a card by itself. One that isn't mounted was ejected.
+    return;
+#endif
     if (m_busy)
         return;
     m_busy = true;

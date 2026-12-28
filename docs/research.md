@@ -122,6 +122,20 @@ Android, verified X-S20), FujiSync (Android), fuji-recipes / ukiyo / fujikit
 (macOS Swift), ozure (Python CLI), fujivision (X-T50). "X Recipe Bench"
 (native Rust, Linux) is mentioned on osside.net but its repo was not found.
 
+## macOS and who holds the camera (looked up 2026-12-25, not measured here)
+- `ptpcamerad` claims a PTP camera's interface. libusb programs then fail:
+  gphoto2 says "Could not claim the USB device" (libgphoto2 issue #1064, still
+  open). Ending it doesn't last, since launchd starts it again. Detaching it with
+  libusb needs root or Apple's `com.apple.vm.device-access` entitlement.
+- ImageCaptureCore's `requestSendPTPCommand:outData:completion:` (macOS 10.15+)
+  goes through that daemon, vendor commands included. Used on an X100VI, with the
+  daemon left running, by AntApper/FujiRecipesMac (reads and writes of C slots,
+  macOS 27.0.1) and volodymyrsmirnov/x100vi-skill, and by vekaev/fuji-recipes.
+- zgrimz' platform notes, chapter 9, on the same API: macOS renumbers
+  transactions; one device browser per process; error -9954 while the card is
+  still being listed; on iOS two 87 MB uploads and four conversions went through.
+- FilmKit (WebUSB) users had to close Photos or QuickTime first (its issue #2).
+
 ## Local notes
 - gvfs-gphoto2 volume monitor runs here; if a file manager mounts the camera
   it holds the USB interface and the probe reports "busy". Unmount it first.

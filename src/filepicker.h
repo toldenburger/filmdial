@@ -14,6 +14,9 @@ public:
     explicit FilePicker(QObject *parent = nullptr) : QObject(parent) {}
     virtual ~FilePicker() = default;
 
+    // The desktop's own file chooser.
+    static FilePicker *create(QObject *parent);
+
     virtual void chooseFolder(const QString &title, const QString &accept, const QString &start, Purpose purpose) = 0;
 
 signals:

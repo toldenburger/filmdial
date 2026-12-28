@@ -19,6 +19,7 @@
 
 #include "fourup.h"
 #include "importer.h"
+#include "keynames.h"
 #include "photomodel.h"
 #include "rawstrip.h"
 #include "recipe.h"
@@ -123,11 +124,13 @@ class Backend : public QObject {
     // False when the message is news rather than something gone wrong.
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
 
+    Q_PROPERTY(bool mac READ mac CONSTANT)
+
 public:
     struct Paths {
         QStringList mountRoots;
         QString library;
-        QString sysfs = "/sys/bus/usb/devices";
+        QString sysfs{};         // a stand-in for /sys/bus/usb/devices; empty for the real devices
         bool watchDevices = true;
         QString slotsPath{};     // the slot cache; empty for the default
         QString previewCache{};  // RAF previews; empty for the default
@@ -161,6 +164,14 @@ public:
     QString library() const { return m_paths.library; }
     Settings *settings() { return &m_settings; }
     static QString home() { return QDir::homePath(); }
+#ifdef Q_OS_MACOS
+    static constexpr bool kMac = true;
+#else
+    static constexpr bool kMac = false;
+#endif
+    bool mac() const { return kMac; }
+    // A shortcut's keys as this computer's keyboard names them.
+    Q_INVOKABLE QString keys(const QString &keys) const { return keyNames(keys, kMac); }
     QStringList slotNames() const;
     QVariantList slotCards() const { return m_slotCards; }
     QVariantList savedCards() const { return m_savedCards; }
