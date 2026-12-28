@@ -17,6 +17,7 @@
 #include <memory>
 #include <QVariantList>
 
+#include "cropper.h"
 #include "fourup.h"
 #include "importer.h"
 #include "keynames.h"
@@ -97,6 +98,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool previewSaved READ previewSaved WRITE setPreviewSaved NOTIFY previewChanged)
     Q_PROPERTY(PhotoModel *photos READ photos CONSTANT)
     Q_PROPERTY(FourUp *four READ four CONSTANT)
+    Q_PROPERTY(Cropper *crop READ crop CONSTANT)
+    Q_PROPERTY(bool cropping READ cropping NOTIFY stateChanged)
     Q_PROPERTY(bool suggesting READ suggesting NOTIFY suggestingChanged)
     Q_PROPERTY(RecipeEditor *editor READ editor CONSTANT)
     // The pasted picture a recipe is being read from, and whether it still is.
@@ -212,6 +215,13 @@ public:
     }
     PhotoModel *photos() { return &m_photos; }
     FourUp *four() const { return m_four; }
+    Cropper *crop() const { return m_crop; }
+    bool cropping() const { return m_cropping; }
+    // Starts cropping version `index` of the photo being viewed, with the
+    // frame the photo had before.
+    Q_INVOKABLE bool openCrop(int index);
+    // Saves it as a copy beside that version.
+    Q_INVOKABLE void saveCrop();
     // Shows the RAF behind a photo in four recipes; false without one.
     Q_INVOKABLE bool openFour(const QString &path);
     // Has the model on this computer pick the four for the photo.
@@ -344,6 +354,11 @@ public:
     // Moves them to the desktop's trash, where they can be restored from.
     Q_INVOKABLE void moveToTrash(const QStringList &paths);
     // The desktop's trash, unless a test hands in its own.
+    // The window was closed. What still runs goes on without it, and says so
+    // in a notification, as it does when it's done.
+    Q_INVOKABLE void windowClosed();
+    Q_INVOKABLE void windowShown() { m_windowClosed = false; }
+    void setNotifier(std::function<void(const QString &title, const QString &body)> notify) { m_notify = std::move(notify); }
     void setTrash(std::function<bool(const QString &file)> trash) { m_trash = std::move(trash); }
 
 signals:
@@ -367,6 +382,7 @@ signals:
     void recipeTextRead(const QString &text, const QStringList &doubtful, const QString &error);
     // Emitted on the GUI thread as each file lands in the library.
     void imported(const QString &path);
+    void cropSaved(const QString &path);
 
 private:
     void setMessage(const QString &message, bool error = true);
@@ -473,6 +489,8 @@ private:
                     std::function<void(const QString &error, int shot)> done);
     bool keepRender(const QString &render, const QString &raf, const QString &name, const QString &folder);
     FourUp *m_four = nullptr;
+    Cropper *m_crop = nullptr;
+    bool m_cropping = false;
     Advisor *m_advisor = nullptr;
     bool m_suggesting = false;
     QList<int> m_asked;  // the recipes asked about, as places in convertSlots()
@@ -495,6 +513,7 @@ private:
     void findRawFolders();
     QString stripPath() const;
     Settings m_settings;
+    QString cropKey(const QString &path) const;
     QString besideFolders(const QString &name) const;
     QString rafOf(const QString &path) const;
     // Announces a conversion, noting its RAF when that's in another folder.
@@ -507,6 +526,8 @@ private:
     bool m_trashing = false;
     QThreadPool m_trashThread;
     std::function<bool(const QString &)> m_trash;
+    std::function<void(const QString &, const QString &)> m_notify;
+    bool m_windowClosed = false;
     int m_exportDone = 0;
     int m_exportTotal = 0;
     bool m_messageIsError = true;

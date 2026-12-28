@@ -24,6 +24,8 @@
 #include "backend.h"
 #include "cli.h"
 #include "fileopener.h"
+#include "notifier.h"
+#include "singlewindow.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -86,9 +88,23 @@ int main(int argc, char *argv[]) {
         waking->start();
     }
     const auto woken = qScopeGuard([&] { if (waking) waking->wait(); });
+    // Qt takes it out of the environment.
+    const QString token = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
     QGuiApplication app(argc, argv);
     app.setApplicationName("filmdial");
     app.setApplicationVersion(Cli::version);
+
+    // `filmdial photo.RAF` (or opening one from a file manager) shows that
+    // photo in the viewer.
+    const QStringList files = app.arguments().mid(1);
+    const QString file = !files.isEmpty() && QFileInfo(files.first()).isFile() ? QFileInfo(files.first()).absoluteFilePath() : QString();
+    // A screenshot is always of a window of its own.
+    SingleWindow single;
+    if (!qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT")) {
+        if (single.passOn(file, token))
+            return 0;
+        single.listen();
+    }
 
     // Matches the window to filmdial.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
@@ -108,11 +124,9 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
-    // `filmdial photo.RAF` (or opening one from a file manager) shows that
-    // photo in the viewer.
-    const QStringList files = app.arguments().mid(1);
-    if (!files.isEmpty() && QFileInfo(files.first()).isFile())
-        backend.setViewing(QFileInfo(files.first()).absoluteFilePath());
+    backend.setNotifier(Notifier::send);
+    if (!file.isEmpty())
+        backend.setViewing(file);
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -126,13 +140,42 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    FileOpener opener([&backend, &engine](const QString &path) {
+    const auto open = [&backend, &engine](const QString &path) {
         if (!QFileInfo(path).isFile())
             return;
         backend.setViewing(QFileInfo(path).absoluteFilePath());
         engine.rootObjects().constFirst()->setProperty("page", "viewer");
-    });
+    };
+    FileOpener opener(open);
     app.installEventFilter(&opener);
+
+    // The window comes back when Filmdial is started again, closed or not.
+    const auto show = [&engine] {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        if (!window)
+            return;
+        if (!window->isVisible())
+            window->show();
+        else if (window->windowStates() & Qt::WindowMinimized)
+            window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+        window->raise();
+        window->requestActivate();
+    };
+    QObject::connect(&single, &SingleWindow::asked, &app, [open, show](const QString &path, const QString &permission) {
+        if (!permission.isEmpty())
+            qputenv("XDG_ACTIVATION_TOKEN", permission.toUtf8());
+        if (!path.isEmpty())
+            open(path);
+        show();
+    });
+#ifdef Q_OS_MACOS
+    // There, opening it again or a click in the Dock only says it's active.
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &app, [&engine, show](Qt::ApplicationState state) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        if (state == Qt::ApplicationActive && window && !window->isVisible())
+            show();
+    });
+#endif
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

@@ -13,7 +13,7 @@
 namespace Cli {
 
 // The app's version, for --version and the window.
-inline constexpr char version[] = "0.2.0";
+inline constexpr char version[] = "0.3.0";
 
 bool handles(const QStringList &args);
 int run(const QStringList &args);

@@ -813,7 +813,7 @@ ApplicationWindow {
             return backend.cameraMode === 1 ? qsTr("Camera connected")
                  : backend.cameraMode === 0 ? qsTr("Connect the camera in USB RAW CONV. mode to preview")
                                             : qsTr("Set the camera to USB RAW CONV. to preview")
-        if (win.page === "viewer" && backend.viewingRaw) {
+        if ((win.page === "viewer" || win.page === "crop") && backend.viewingRaw) {
             if (backend.converting)
                 return qsTr("Converting on the camera…")
             return backend.cameraMode === 1 ? qsTr("Camera connected") : qsTr("Set the camera to USB RAW CONV. to convert")
@@ -894,6 +894,13 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.page === "four" && four.canSave; onActivated: four.save() }
     Shortcut { sequence: "Left"; enabled: win.editing && !win.typing && !win.tuning; onActivated: backend.stepRaw(-1) }
     Shortcut { sequence: "Right"; enabled: win.editing && !win.typing && !win.tuning; onActivated: backend.stepRaw(1) }
+    Shortcut { sequence: "R"; enabled: win.page === "viewer" && win.croppable; onActivated: win.openCrop() }
+    Shortcut { sequence: "Escape"; enabled: win.page === "crop"; onActivated: win.page = "viewer" }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.page === "crop" && !win.typing && cropPage.canSave; onActivated: backend.saveCrop() }
+    Shortcut { sequence: "X"; enabled: win.page === "crop" && !win.typing; onActivated: backend.crop.turn() }
+    Shortcut { sequence: "0"; enabled: win.page === "crop" && !win.typing; onActivated: backend.crop.reset() }
+    Shortcut { sequence: "Left"; enabled: win.page === "crop" && !win.typing; onActivated: backend.crop.angle -= 0.1 }
+    Shortcut { sequence: "Right"; enabled: win.page === "crop" && !win.typing; onActivated: backend.crop.angle += 0.1 }
     Shortcut { sequence: "Left"; enabled: win.page === "viewer"; onActivated: viewer.current = Math.max(0, viewer.current - 1) }
     Shortcut { sequence: "Right"; enabled: win.page === "viewer"; onActivated: viewer.current = Math.min(backend.versions.length - 1, viewer.current + 1) }
     Shortcut { sequence: "C"; enabled: win.page === "viewer" && !win.typing; onActivated: win.compareVersions(!viewer.compare) }
@@ -1006,7 +1013,7 @@ ApplicationWindow {
             backend.stopSuggesting()
             backend.four.close()
         }
-        if (win.started && win.page !== "viewer" && win.page !== "four")
+        if (win.started && win.page !== "viewer" && win.page !== "four" && win.page !== "crop")
             backend.settings.lastPage = win.page
     }
 
@@ -1033,6 +1040,23 @@ ApplicationWindow {
         else
             placeDialog.ask(action, save)
     }
+    readonly property bool croppable: !!viewer.shown.picture && !backend.cropping
+    function openCrop() {
+        if (backend.openCrop(viewer.current))
+            win.page = "crop"
+    }
+    // The copy comes into view when it's there.
+    Connections {
+        target: backend
+        function onCropSaved(path) {
+            const at = backend.versions.findIndex(version => version.path === path)
+            if (win.page === "crop" && at >= 0) {
+                viewer.compare = false
+                viewer.current = at
+                win.page = "viewer"
+            }
+        }
+    }
     // As shot against itself shows nothing, so it goes to the newest version.
     function compareVersions(on) {
         if (on && viewer.current === 0)
@@ -1055,8 +1079,12 @@ ApplicationWindow {
         if ((win.unsaved || win.unfinished) && !win.quitting) {
             close.accepted = false
             quitDialog.open()
+        } else {
+            backend.windowClosed()
         }
     }
+    // The first time, or again while an import was still going on.
+    onVisibleChanged: if (visible) { win.quitting = false; backend.windowShown() }
 
     Item {
         anchors.fill: parent
@@ -1266,7 +1294,7 @@ ApplicationWindow {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: win.page === "photos" ? 0 : win.editing ? 1 : win.page === "four" ? 2 : 3
+                currentIndex: win.page === "photos" ? 0 : win.editing ? 1 : win.page === "four" ? 2 : win.page === "crop" ? 4 : 3
 
                 // The library: a heading per day, then rows of photos.
                 Item {
@@ -2945,7 +2973,7 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 12
+                            spacing: win.width < 760 ? 6 : 12
 
                             ActionButton {
                                 objectName: "backButton"
@@ -2978,9 +3006,17 @@ ApplicationWindow {
                                 text: qsTr("Compare")
                                 checkable: true
                                 checked: viewer.compare
-                                enabled: backend.versions.length > 1
+                                // A cropped copy doesn't lie on top of the whole photo.
+                                enabled: backend.versions.length > 1 && !viewer.shown.cropped
                                 hint: qsTr("Compare with the photo as shot")
                                 onToggled: win.compareVersions(checked)
+                            }
+                            ActionButton {
+                                objectName: "cropButton"
+                                text: qsTr("Crop")
+                                enabled: win.croppable
+                                hint: qsTr("Crop and straighten a copy of this photo")
+                                onClicked: win.openCrop()
                             }
                             ActionButton {
                                 objectName: "fourButton"
@@ -3007,7 +3043,7 @@ ApplicationWindow {
                                 id: convertSlot
                                 objectName: "convertSlot"
                                 visible: backend.viewingRaw
-                                Layout.preferredWidth: win.width >= 1040 ? 220 : 140
+                                Layout.preferredWidth: win.width >= 1040 ? 220 : win.width >= 760 ? 140 : 110
                                 model: backend.convertNames
                                 focusPolicy: Qt.NoFocus
                                 // The one picked stays picked when recipes come,
@@ -3019,7 +3055,7 @@ ApplicationWindow {
                             ActionButton {
                                 objectName: "convertButton"
                                 visible: backend.viewingRaw
-                                text: win.width >= 860 ? qsTr("Convert on camera") : qsTr("Convert")
+                                text: win.width >= 1000 ? qsTr("Convert on camera") : qsTr("Convert")
                                 enabled: win.canConvert && convertSlot.currentIndex >= 0
                                 primary: win.triable === ""
                                 onClicked: win.convertViewed()
@@ -3046,7 +3082,7 @@ ApplicationWindow {
 
                                 readonly property var after: viewer.shown
                                 readonly property var before: viewer.shot
-                                readonly property bool wipe: viewer.compare && viewer.current > 0
+                                readonly property bool wipe: viewer.compare && viewer.current > 0 && !viewer.shown.cropped
                                 readonly property real aspect: after.width > 0 && after.height > 0 ? after.width / after.height : 1.5
                                 // The picture fitted, with a margin; zoom 1 is that.
                                 readonly property real fitW: Math.max(1, Math.min(width - 32, (height - 32) * aspect))
@@ -3445,6 +3481,15 @@ ApplicationWindow {
                                         font.pixelSize: 12
                                     }
                                 }
+                                Caption {
+                                    visible: thumb.modelData.cropped === true
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.margins: 8
+                                    padding: 4
+                                    font.pixelSize: 11
+                                    text: qsTr("Cropped")
+                                }
                                 MouseArea {
                                     anchors.fill: parent
                                     onClicked: viewer.current = thumb.index
@@ -3457,6 +3502,369 @@ ApplicationWindow {
                             orientation: Qt.Horizontal
                             Layout.fillWidth: true
                             Layout.topMargin: -6
+                        }
+                    }
+                }
+
+                // One version of a photo under a frame, to crop and straighten.
+                Item {
+                    id: cropPage
+                    objectName: "cropPage"
+                    readonly property var crop: backend.crop
+                    readonly property bool canSave: crop.cropped && !backend.cropping
+                    // The shapes in a panel when there's room, else in a menu.
+                    readonly property bool roomy: width >= 900
+                    // As the frame has it: 5:4 is 4:5 when it's upright.
+                    function shape(ratio) {
+                        return ratio === "shot" ? qsTr("As shot") : ratio === "free" ? qsTr("Free")
+                             : crop.upright ? ratio.split(":").reverse().join(":") : ratio
+                    }
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 20
+                        anchors.topMargin: 8
+                        spacing: 12
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            ActionButton {
+                                objectName: "cropBack"
+                                text: (win.rightToLeft ? "→  " : "←  ") + qsTr("Photo")
+                                onClicked: win.page = "viewer"
+                            }
+                            PaneTitle {
+                                Layout.fillWidth: true
+                                text: cropPage.crop.path.split("/").pop()
+                                elide: Text.ElideMiddle
+                            }
+                            Label {
+                                objectName: "cropSize"
+                                visible: win.width >= 760
+                                text: cropPage.crop.size.width + " × " + cropPage.crop.size.height
+                                color: win.muted
+                                font.pixelSize: 13
+                            }
+                            Picker {
+                                objectName: "cropRatio"
+                                visible: !cropPage.roomy
+                                Layout.preferredWidth: 120
+                                focusPolicy: Qt.NoFocus
+                                Accessible.name: qsTr("Shape of the frame")
+                                model: cropPage.crop.ratios.map(cropPage.shape)
+                                currentIndex: cropPage.crop.ratios.indexOf(cropPage.crop.ratio)
+                                displayText: cropPage.shape(cropPage.crop.ratio)
+                                onActivated: (index) => cropPage.crop.ratio = cropPage.crop.ratios[index]
+                            }
+                            ActionButton {
+                                objectName: "cropTurn"
+                                visible: !cropPage.roomy
+                                text: qsTr("Turn frame")
+                                hint: qsTr("Upright or lying down")
+                                onClicked: cropPage.crop.turn()
+                            }
+                            ActionButton {
+                                objectName: "cropSave"
+                                text: backend.cropping ? qsTr("Saving…") : qsTr("Save copy")
+                                primary: true
+                                enabled: cropPage.canSave
+                                hint: qsTr("The photo itself stays as it is")
+                                onClicked: backend.saveCrop()
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 12
+
+                            Rectangle {
+                                id: cropStage
+                                objectName: "cropStage"
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                color: "#1d1d1f"
+                                radius: Math.min(8, theme.radius)
+                                clip: true
+                                enabled: !backend.cropping
+
+                                // Pixels on screen for one photo width. The frame is in
+                                // whole ones, or a line of light shows beside it.
+                                readonly property real unit: Math.max(1, Math.min(width - 64, (height - 64) * cropPage.crop.aspect))
+                                readonly property real frameX: Math.round(width / 2 + cropPage.crop.frame.x * unit)
+                                readonly property real frameY: Math.round(height / 2 + cropPage.crop.frame.y * unit)
+                                readonly property real frameW: Math.round(cropPage.crop.frame.width * unit)
+                                readonly property real frameH: Math.round(cropPage.crop.frame.height * unit)
+
+                                Image {
+                                    id: cropImage
+                                    anchors.centerIn: parent
+                                    width: cropStage.unit
+                                    height: cropStage.unit / cropPage.crop.aspect
+                                    source: win.page === "crop" ? cropPage.crop.picture : ""
+                                    autoTransform: true
+                                    sourceSize.width: 2400
+                                    asynchronous: true
+                                    mipmap: true
+                                    antialiasing: true
+                                    rotation: cropPage.crop.angle
+                                }
+                                BusyIndicator {
+                                    anchors.centerIn: parent
+                                    running: cropImage.status === Image.Loading || backend.cropping
+                                    z: 1
+                                }
+
+                                // What falls away, darkened: above, below, left and right.
+                                Repeater {
+                                    model: [
+                                        Qt.rect(0, 0, cropStage.width, cropStage.frameY),
+                                        Qt.rect(0, cropStage.frameY + cropStage.frameH, cropStage.width, cropStage.height),
+                                        Qt.rect(0, cropStage.frameY, cropStage.frameX, cropStage.frameH),
+                                        Qt.rect(cropStage.frameX + cropStage.frameW, cropStage.frameY, cropStage.width, cropStage.frameH)
+                                    ]
+                                    delegate: Rectangle {
+                                        required property rect modelData
+                                        x: modelData.x
+                                        y: modelData.y
+                                        width: modelData.width
+                                        height: modelData.height
+                                        color: "#b01d1d1f"
+                                    }
+                                }
+
+                                Item {
+                                    x: cropStage.frameX
+                                    y: cropStage.frameY
+                                    width: cropStage.frameW
+                                    height: cropStage.frameH
+                                    // Thirds to place things by, and closer lines to
+                                    // straighten by.
+                                    Repeater {
+                                        model: straighten.pressed ? 11 : 2
+                                        delegate: Rectangle {
+                                            required property int index
+                                            x: parent.width * (index + 1) / (straighten.pressed ? 12 : 3)
+                                            width: 1
+                                            height: parent.height
+                                            color: "#70ffffff"
+                                        }
+                                    }
+                                    Repeater {
+                                        model: straighten.pressed ? 7 : 2
+                                        delegate: Rectangle {
+                                            required property int index
+                                            y: parent.height * (index + 1) / (straighten.pressed ? 8 : 3)
+                                            width: parent.width
+                                            height: 1
+                                            color: "#70ffffff"
+                                        }
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: "white"
+                                    }
+                                }
+
+                                // One area for it all: it takes the corner or side
+                                // that's near, else the whole frame.
+                                MouseArea {
+                                    id: cropMouse
+                                    objectName: "cropMouse"
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    preventStealing: true
+                                    property var held: null
+                                    property real offX: 0
+                                    property real offY: 0
+                                    function near(at, low, size) {
+                                        const reach = Math.min(18, size / 3)
+                                        return Math.abs(at - low) <= reach ? -1 : Math.abs(at - low - size) <= reach ? 1 : 0
+                                    }
+                                    function grip(x, y) {
+                                        const s = cropStage, out = 18
+                                        if (x < s.frameX - out || x > s.frameX + s.frameW + out || y < s.frameY - out || y > s.frameY + s.frameH + out)
+                                            return null
+                                        const side = { x: near(x, s.frameX, s.frameW), y: near(y, s.frameY, s.frameH) }
+                                        // With a fixed shape only the corners resize.
+                                        if (cropPage.crop.ratio !== "free" && (side.x === 0 || side.y === 0))
+                                            return { x: 0, y: 0 }
+                                        return side
+                                    }
+                                    readonly property var under: held || grip(mouseX, mouseY)
+                                    cursorShape: !under ? Qt.ArrowCursor
+                                        : under.x === 0 && under.y === 0 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+                                        : under.y === 0 ? Qt.SizeHorCursor : under.x === 0 ? Qt.SizeVerCursor
+                                        : under.x === under.y ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+                                    onPressed: (mouse) => {
+                                        const s = cropStage
+                                        held = grip(mouse.x, mouse.y)
+                                        if (!held)
+                                            return
+                                        // Where in the handle, or the frame, it was taken.
+                                        offX = mouse.x - (s.frameX + s.frameW * (held.x + 1) / 2)
+                                        offY = mouse.y - (s.frameY + s.frameH * (held.y + 1) / 2)
+                                    }
+                                    onPositionChanged: (mouse) => {
+                                        if (!pressed || !held)
+                                            return
+                                        const x = (mouse.x - offX - cropStage.width / 2) / cropStage.unit
+                                        const y = (mouse.y - offY - cropStage.height / 2) / cropStage.unit
+                                        if (held.x === 0 && held.y === 0)
+                                            cropPage.crop.moveTo(x, y)
+                                        else
+                                            cropPage.crop.drag(held.x, held.y, x, y)
+                                    }
+                                    onReleased: held = null
+                                    onCanceled: held = null
+                                }
+
+                                // The corners, thick enough to see where to pull.
+                                Repeater {
+                                    model: [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+                                    delegate: Item {
+                                        id: corner
+                                        required property var modelData
+                                        x: cropStage.frameX + (modelData[0] > 0 ? cropStage.frameW - 20 : 0)
+                                        y: cropStage.frameY + (modelData[1] > 0 ? cropStage.frameH - 20 : 0)
+                                        width: 20
+                                        height: 20
+                                        Rectangle { width: 20; height: 3; y: corner.modelData[1] > 0 ? 17 : 0; color: "white" }
+                                        Rectangle { width: 3; height: 20; x: corner.modelData[0] > 0 ? 17 : 0; color: "white" }
+                                    }
+                                }
+                            }
+
+                            // The shapes, with any other under them.
+                            Rectangle {
+                                objectName: "cropPanel"
+                                visible: cropPage.roomy
+                                Layout.preferredWidth: 252
+                                Layout.fillHeight: true
+                                color: win.panel
+                                radius: Math.min(8, theme.radius)
+
+                                ColumnLayout {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 16
+                                    spacing: 8
+                                    PaneTitle { text: qsTr("Shape") }
+                                    GridLayout {
+                                        Layout.fillWidth: true
+                                        columns: 3
+                                        uniformCellWidths: true
+                                        rowSpacing: 8
+                                        columnSpacing: 8
+                                        Repeater {
+                                            model: cropPage.crop.ratios
+                                            delegate: ActionButton {
+                                                required property string modelData
+                                                objectName: "shape:" + modelData
+                                                Layout.fillWidth: true
+                                                leftPadding: 4
+                                                rightPadding: 4
+                                                text: cropPage.shape(modelData)
+                                                checked: cropPage.crop.ratio === modelData
+                                                enabled: !backend.cropping
+                                                onClicked: cropPage.crop.ratio = modelData
+                                            }
+                                        }
+                                    }
+                                    Label {
+                                        Layout.topMargin: 8
+                                        text: qsTr("Your own")
+                                        color: win.muted
+                                        font.pixelSize: 13
+                                    }
+                                    // Always width first, also right to left.
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        LayoutMirroring.enabled: false
+                                        LayoutMirroring.childrenInherit: true
+                                        spacing: 8
+                                        component SideField: NameField {
+                                            property int side: 0
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            font.pixelSize: 13
+                                            validator: IntValidator { bottom: 1; top: 99999 }
+                                            enabled: !backend.cropping
+                                            // What's typed, until the frame says otherwise.
+                                            function follow() { text = cropPage.crop.custom ? cropPage.shape(cropPage.crop.ratio).split(":")[side] : "" }
+                                            onTextEdited: cropPage.crop.setCustom(Number(ownWidth.text), Number(ownHeight.text))
+                                            onAccepted: focus = false
+                                            Connections {
+                                                target: cropPage.crop
+                                                function onChanged() { if (!ownWidth.activeFocus && !ownHeight.activeFocus) follow() }
+                                            }
+                                        }
+                                        SideField {
+                                            id: ownWidth
+                                            objectName: "ownWidth"
+                                            side: 0
+                                            what: qsTr("Width")
+                                        }
+                                        Label { text: "×"; color: win.muted }
+                                        SideField {
+                                            id: ownHeight
+                                            objectName: "ownHeight"
+                                            side: 1
+                                            what: qsTr("Height")
+                                        }
+                                    }
+                                    ActionButton {
+                                        objectName: "panelTurn"
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 8
+                                        text: qsTr("Turn frame")
+                                        hint: qsTr("Upright or lying down")
+                                        enabled: !backend.cropping
+                                        onClicked: { win.contentItem.forceActiveFocus(); cropPage.crop.turn() }
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 640
+                            Layout.alignment: Qt.AlignHCenter
+                            spacing: 12
+                            Label {
+                                text: qsTr("Straighten")
+                                font.pixelSize: 13
+                            }
+                            Tuner {
+                                id: straighten
+                                objectName: "straighten"
+                                Layout.fillWidth: true
+                                from: -15
+                                to: 15
+                                stepSize: 0.1
+                                enabled: !backend.cropping
+                                Accessible.name: qsTr("Straighten")
+                                onMoved: cropPage.crop.angle = value
+                                Binding on value { value: cropPage.crop.angle; when: !straighten.pressed }
+                            }
+                            Label {
+                                objectName: "cropAngle"
+                                Layout.preferredWidth: 52
+                                horizontalAlignment: Text.AlignRight
+                                text: (cropPage.crop.angle > 0 ? "+" : "") + cropPage.crop.angle.toLocaleString(Qt.locale(), "f", 1) + "°"
+                                font.pixelSize: 13
+                            }
+                            ActionButton {
+                                objectName: "cropReset"
+                                text: qsTr("Reset")
+                                quiet: true
+                                enabled: cropPage.canSave
+                                onClicked: cropPage.crop.reset()
+                            }
                         }
                     }
                 }
@@ -4792,6 +5200,7 @@ ApplicationWindow {
                         keys: [
                             { keys: "← →", action: qsTr("Previous or next version of a photo") },
                             { keys: "C", action: qsTr("Compare with the photo as shot") },
+                            { keys: "R", action: qsTr("Crop and straighten a copy") },
                             { keys: "Z", action: qsTr("Fit or 100%; the wheel zooms, dragging pans") },
                             { keys: "+  −  0", action: qsTr("Zoom in, out, or fit") },
                             { keys: "Esc", action: qsTr("Back to the library") }
@@ -4824,7 +5233,9 @@ ApplicationWindow {
         onDiscarded: {
             win.quitting = true
             backend.stopConverting()
-            Qt.quit()
+            quitDialog.close()
+            // Not Qt.quit(): what must be finished goes on without the window.
+            win.close()
         }
 
         width: 420

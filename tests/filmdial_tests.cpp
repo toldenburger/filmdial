@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QImage>
+#include <QImageReader>
 #include <QImageWriter>
 #include <QFile>
 #include <QJsonArray>
@@ -18,6 +19,8 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QProcess>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QMimeData>
 #include <QMutex>
@@ -29,6 +32,7 @@
 
 #include "advisor.h"
 #include "backend.h"
+#include "cropper.h"
 #include "devicewatcher.h"
 #include "exporter.h"
 #include "fileopener.h"
@@ -43,6 +47,7 @@
 #include "recipecard.h"
 #include "recipefields.h"
 #include "recipetext.h"
+#include "singlewindow.h"
 #include "smallpictures.h"
 #include "theme.h"
 #include "thumbnailer.h"
@@ -1705,6 +1710,355 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(window, "openFour", Q_ARG(QVariant, raf)));
         backend.suggestFour();
         QVERIFY(!backend.suggesting() && backend.messageIsError());
+    }
+
+    void startingAgainAsksTheOneThatRuns() {
+        QTemporaryDir dir;
+        const QString socket = dir.path() + "/filmdial.socket";
+        SingleWindow first(socket);
+        QVERIFY(!first.passOn({}, {}));  // nobody there yet
+        QVERIFY(first.listen());
+        QSignalSpy asked(&first, &SingleWindow::asked);
+        // Another program, so another thread here: it waits for the answer.
+        const auto start = [&](const QString &file) {
+            bool passed = false;
+            std::unique_ptr<QThread> other(QThread::create([&] { passed = SingleWindow(socket).passOn(file, "token"); }));
+            other->start();
+            if (!QTest::qWaitFor([&] { return other->isFinished(); }))
+                other->wait();
+            return passed;
+        };
+        QVERIFY(start("/photos/DSCF0001.RAF"));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked[0], QVariantList({"/photos/DSCF0001.RAF", "token"}));
+        QVERIFY(start({}));
+        QCOMPARE(asked.size(), 2);
+        // One that hangs isn't waited for forever, and one that crashed
+        // leaves its socket behind.
+        SingleWindow late(socket);
+        QVERIFY(!late.passOn({}, {}, 200));
+        QVERIFY(late.listen());
+        QSignalSpy lateAsked(&late, &SingleWindow::asked);
+        QVERIFY(start({}));
+        QCOMPARE(lateAsked.size(), 1);
+    }
+
+    void windowClosedDuringAnImportComesBack() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        const auto cleanup = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+        Theme theme(dir.path());
+        const QString root = QFileInfo(dir.path()).canonicalFilePath(), card = root + "/media/CARD/DCIM/100_FUJI/";
+        QVERIFY(QDir().mkpath(card));
+        for (const char *name : {"DSCF0001.RAF", "DSCF0002.RAF", "DSCF0003.RAF"})
+            QVERIFY(write(card + name, name));
+        QVERIFY(write(root + "/settings.json", "{\"auto_import\": false}"));
+        Backend backend({{root + "/media"}, root + "/library", root + "/sysfs", false, root + "/slots.json", root + "/previews",
+                         root + "/backups", root + "/folders.json", root + "/live", root + "/recipes.json"});
+        QStringList said;
+        backend.setNotifier([&](const QString &title, const QString &body) { said << title + ": " + body; });
+        QTRY_COMPARE(backend.newCount(), 3);
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+
+        // Nothing going on: closing says nothing.
+        QVERIFY(window->close());
+        QVERIFY(said.isEmpty());
+        window->show();
+
+        // Closed on the way, it says so, and again when it's done.
+        backend.importNew();
+        QVERIFY(backend.importing());
+        QVERIFY(window->close());
+        QCOMPARE(said.size(), 1);
+        QVERIFY2(said[0].startsWith("Still importing photos"), qPrintable(said[0]));
+        QTRY_VERIFY(!backend.importing());
+        QCOMPARE(said.size(), 2);
+        QCOMPARE(said[1], QString("Import finished: 3 photos were copied."));
+
+        // With the window back, it's all in there.
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QVERIFY(write(card + "DSCF0004.RAF", "4"));
+        backend.importNew();
+        QTRY_VERIFY(!backend.importing());
+        QVERIFY(QFileInfo::exists(root + "/library"));
+        QCOMPARE(said.size(), 2);
+    }
+
+    void cropFramesStayInsideThePhoto() {
+        Cropper crop;
+        crop.open("/x/DSCF0001_GOLD.jpg", "/x/DSCF0001_GOLD.jpg", {6240, 4160});
+        QVERIFY(!crop.cropped());
+        QCOMPARE(crop.size(), QSize(6240, 4160));
+        // Turned, the largest frame touches the edges and goes no further.
+        for (const double angle : {-15.0, -3.3, 0.1, 7.0, 15.0})
+            for (const double ratio : {1.5, 1.0, 0.8, 16 / 9.0, 9 / 16.0}) {
+                const QRectF frame = Crop::largest(1.5, angle, ratio);
+                QVERIFY(Crop::holds(1.5, angle, frame));
+                QVERIFY(!Crop::holds(1.5, angle, QRectF(frame.x() * 1.001, frame.y() * 1.001, frame.width() * 1.001, frame.height() * 1.001)));
+                QVERIFY(std::abs(frame.width() / frame.height() - ratio) < 1e-9);
+            }
+        crop.setAngle(5);
+        QVERIFY(crop.cropped());
+        QVERIFY(crop.size().width() < 6240);
+        crop.setAngle(0);  // back to all of it
+        QCOMPARE(crop.size(), QSize(6240, 4160));
+        crop.setAngle(99);
+        QCOMPARE(crop.angle(), Cropper::kMaxAngle);
+        crop.reset();
+        crop.setRatio("5:4");
+        QCOMPARE(crop.size(), QSize(5200, 4160));
+        crop.turn();
+        QCOMPARE(crop.size(), QSize(3328, 4160));
+        // Whatever the mouse does, the frame stays in and keeps its shape.
+        crop.setAngle(4);
+        auto *random = QRandomGenerator::global();
+        for (int i = 0; i < 500; ++i) {
+            const double x = random->generateDouble() * 2 - 1, y = random->generateDouble() * 2 - 1;
+            if (i % 3 == 0)
+                crop.moveTo(x, y);
+            else
+                crop.drag(i % 2 ? 1 : -1, i % 5 > 2 ? 1 : -1, x, y);
+            QVERIFY(Crop::holds(1.5, 4, crop.frame()));
+            QVERIFY2(std::abs(crop.frame().width() / crop.frame().height() - 0.8) < 1e-6, qPrintable(QString::number(i)));
+        }
+        QVERIFY(!crop.setCustom(0, 5) && !crop.setCustom(100, 1) && !crop.setCustom(-3, 2));
+        QCOMPARE(crop.ratio(), QString("5:4"));
+        QVERIFY(crop.setCustom(1080, 1350) && crop.custom() && crop.upright());
+        QVERIFY(Crop::holds(1.5, 4, crop.frame()));
+        crop.setRatio("free");
+        for (int i = 0; i < 500; ++i) {
+            crop.drag(random->bounded(3) - 1, random->bounded(3) - 1, random->generateDouble() * 2 - 1, random->generateDouble() * 2 - 1);
+            QVERIFY(Crop::holds(1.5, 4, crop.frame()));
+            QVERIFY(crop.frame().width() > 0.01 && crop.frame().height() > 0.01);
+        }
+        // The next version of the photo gets the same frame, another photo's
+        // shape doesn't.
+        const QString kept = crop.kept();
+        const QRectF frame = crop.frame();
+        crop.open("/x/DSCF0001.RAF", "/x/p.jpg", {4416, 2944});
+        crop.bringBack(kept);
+        QCOMPARE(crop.angle(), 4.0);
+        QVERIFY(std::abs(crop.frame().x() - frame.x()) < 0.001 && std::abs(crop.frame().width() - frame.width()) < 0.001);
+        crop.open("/x/DSCF0002.RAF", "/x/p.jpg", {4160, 6240});
+        crop.bringBack(kept);
+        QVERIFY(!crop.cropped());
+        crop.bringBack("nonsense");
+        QVERIFY(!crop.cropped());
+    }
+
+    void croppingKeepsPixelsAndDetails() {
+        QImage photo(300, 200, QImage::Format_RGB32);
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 300; ++x)
+                photo.setPixel(x, y, qRgb(x % 256, y, (x * y) % 256));
+        // Not turned: the very same pixels.
+        QCOMPARE(Crop::cut(photo, 0, {-50 / 300.0, -40 / 300.0, 100 / 300.0, 80 / 300.0}), photo.copy(100, 60, 100, 80));
+        // Turned clockwise: a dot right of the middle goes down.
+        QImage dot(301, 201, QImage::Format_RGB32);
+        dot.fill(Qt::black);
+        for (int y = 98; y <= 102; ++y)
+            for (int x = 248; x <= 252; ++x)
+                dot.setPixel(x, y, qRgb(255, 255, 255));
+        const QImage turned = Crop::cut(dot, 10, Crop::largest(301 / 201.0, 10, 1.2));
+        const double a = qDegreesToRadians(10.0);
+        QVERIFY(qRed(turned.pixel(int(turned.width() / 2.0 + 100 * std::cos(a)), int(turned.height() / 2.0 + 100 * std::sin(a)))) > 200);
+        // Nothing from outside the photo comes in, not even at the corners.
+        QImage white(300, 200, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        const QImage all = Crop::cut(white, -7, Crop::largest(1.5, -7, 1.5));
+        for (const QPoint &p : {QPoint(0, 0), QPoint(all.width() - 1, 0), QPoint(0, all.height() - 1), QPoint(all.width() - 1, all.height() - 1)})
+            QCOMPARE(all.pixel(p), qRgb(255, 255, 255));
+
+        // The copy has the photo's details, lies upright and says its size.
+        QTemporaryDir dir;
+        const QString shot = dir.path() + "/DSCF0001_GOLD.jpg";
+        QVERIFY(photo.save(shot, "jpg", 95));
+        QProcess tag;
+        tag.start(Labeler::exiftool(), {"-q", "-overwrite_original", "-Model=X-S10", "-DateTimeOriginal=2026:12:20 10:11:12", "-Orientation#=6", shot});
+        QVERIFY(tag.waitForFinished() && tag.exitCode() == 0);
+        QFile original(shot);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        const QByteArray before = original.readAll();
+        QString error;
+        // Held upright, so its width is 200.
+        const QString made = Crop::save(shot, shot, shot, 0, {-0.25, -0.25, 0.5, 0.5}, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(made, dir.path() + "/DSCF0001_GOLD_crop.jpg");
+        QImageReader reader(made);
+        QCOMPARE(reader.size(), QSize(100, 100));
+        QCOMPARE(reader.transformation(), QImageIOHandler::TransformationNone);
+        tag.start(Labeler::exiftool(), {"-s3", "-Model", "-DateTimeOriginal", "-ExifImageWidth", made});
+        QVERIFY(tag.waitForFinished());
+        QCOMPARE(tag.readAllStandardOutput().simplified(), QByteArray("X-S10 2026:12:20 10:11:12 100"));
+        // Never over another, and a crop of a crop is still called that.
+        QCOMPARE(Crop::save(made, made, made, 0, {-0.25, -0.25, 0.5, 0.5}, &error), dir.path() + "/DSCF0001_GOLD_crop_2.jpg");
+        original.seek(0);
+        QCOMPARE(original.readAll(), before);
+        QVERIFY(Crop::isCrop(made) && !Crop::isCrop(shot) && !Crop::isCrop("/x/DSCF1_cropped.jpg"));
+        QVERIFY(Crop::save(shot, "/x/a\nb.jpg", shot, 0, {-0.25, -0.25, 0.5, 0.5}, &error).isEmpty());
+        QVERIFY(Crop::save(shot, shot, dir.path() + "/nowhere/DSCF0001.jpg", 0, {-0.25, -0.25, 0.5, 0.5}, &error).isEmpty());
+    }
+
+    void windowCropsACopy() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        const auto cleanup = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+        Theme theme(dir.path());
+        const QString root = QFileInfo(dir.path()).canonicalFilePath(), day = root + "/library/2026-12-20/";
+        QVERIFY(QDir().mkpath(day));
+        QVERIFY(write(day + "DSCF0001.RAF", "raw"));
+        const QString example = qEnvironmentVariable("CROP_EXAMPLE");
+        QImage photo(1500, 1000, QImage::Format_RGB32);
+        photo.fill(QColor("#6a8caf"));
+        for (const char *recipe : {"GOLD", "TEAL"})
+            QVERIFY(example.isEmpty() ? photo.save(day + "DSCF0001_" + recipe + ".jpg", "jpg") : QFile::copy(example, day + "DSCF0001_" + recipe + ".jpg"));
+        Backend backend({{root + "/media"}, root + "/library", root + "/sysfs", false, root + "/slots.json", root + "/previews",
+                         root + "/backups", root + "/folders.json", root + "/live", root + "/recipes.json"});
+        backend.setViewing(day + "DSCF0001.RAF");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1240, 800);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        const auto find = [&](const char *name) { return item(window->contentItem(), name); };
+        const auto click = [&](const char *name) {
+            auto *i = find(name);
+            QTest::mouseClick(window, Qt::LeftButton, {}, i->mapToScene({i->width() / 2, i->height() / 2}).toPoint());
+        };
+        const auto look = [&](const QString &name) {
+            if (!qEnvironmentVariableIsSet("CROP_LOOK"))
+                return;
+            QTest::qWait(900);
+            window->grabWindow().save(qEnvironmentVariable("CROP_LOOK") + "/" + name + ".png");
+        };
+        QCOMPARE(backend.versions().size(), 3);
+        QObject *viewer = find("viewer");
+        // As shot there is no picture of this RAF, so nothing to crop.
+        QCOMPARE(window->property("page").toString(), QString("viewer"));
+        QVERIFY(!find("cropButton")->isEnabled());
+        viewer->setProperty("current", 1);
+        look("viewer");
+        click("cropButton");
+        QCOMPARE(window->property("page").toString(), QString("crop"));
+        QVERIFY(!find("cropSave")->isEnabled());
+        look("whole");
+
+        // A corner dragged in, then the whole frame moved.
+        Cropper *crop = backend.crop();
+        auto *stage = find("cropStage");
+        // The page is laid out with the next frame.
+        QTRY_VERIFY(stage->width() > 800 && stage->height() > 400);
+        QVERIFY(QTest::qWaitFor([&, last = QSizeF()]() mutable { return stage->size() == std::exchange(last, stage->size()); }));
+        const double unit = stage->property("unit").toDouble();
+        const auto at = [&](double x, double y) {
+            return stage->mapToScene({stage->width() / 2 + x * unit, stage->height() / 2 + y * unit}).toPoint();
+        };
+        const auto pull = [&](QPoint from, QPoint to) {
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            QTest::mouseMove(window, (from + to) / 2);
+            QTest::mouseMove(window, to);
+            QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+        };
+        pull(at(0.5, 1 / 3.0), at(0.1, 0.2));
+        QVERIFY2(std::abs(crop->frame().right() - 0.3) < 0.01, qPrintable(QString::number(crop->frame().right())));
+        QVERIFY(std::abs(crop->frame().width() / crop->frame().height() - 1.5) < 1e-6);
+        const double wide = crop->frame().width();
+        pull(at(-0.1, 0), at(0.9, 0));
+        QVERIFY(std::abs(crop->frame().right() - 0.5) < 1e-6);
+        QVERIFY(std::abs(crop->frame().width() - wide) < 1e-6);
+        // The arrows straighten, X turns the frame, 0 starts afresh.
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(crop->angle(), 0.2);
+        QCOMPARE(find("cropAngle")->property("text").toString(), "+" + QLocale().toString(0.2, 'f', 1) + QChar(0xb0));
+        QTest::keyClick(window, Qt::Key_X);
+        QVERIFY(crop->frame().height() > crop->frame().width());
+        QTest::keyClick(window, Qt::Key_0);
+        QVERIFY(!crop->cropped());
+        // The shapes beside it, and one of one's own.
+        click("shape:65:24");
+        QCOMPARE(crop->ratio(), QString("65:24"));
+        QVERIFY(std::abs(crop->frame().width() / crop->frame().height() - 65 / 24.0) < 1e-6);
+        look("panel");
+        click("ownWidth");
+        for (const char key : {'1', '0', '8', '0'})
+            QTest::keyClick(window, key);
+        QCOMPARE(crop->ratio(), QString("65:24"));  // half of it is nothing yet
+        click("ownHeight");
+        for (const char key : {'1', '3', '5', '0'})
+            QTest::keyClick(window, key);
+        QCOMPARE(crop->ratio(), QString("1350:1080"));
+        QVERIFY(std::abs(crop->frame().width() / crop->frame().height() - 0.8) < 1e-6);
+        look("own");
+        click("panelTurn");
+        QVERIFY(crop->frame().width() > crop->frame().height());
+        QCOMPARE(find("ownWidth")->property("text").toString(), QString("1350"));
+        click("shape:1:1");
+        QCOMPARE(find("ownWidth")->property("text").toString(), QString());
+        QCOMPARE(crop->frame().width(), crop->frame().height());
+        QTest::keyClick(window, Qt::Key_0);
+        QVERIFY(!crop->cropped());
+        crop->setRatio("5:4");
+        crop->setAngle(-3.5);
+        crop->moveTo(-0.05, 0);
+        look("straightened");
+        const QRectF frame = crop->frame();
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(backend.cropping());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.cropping(), 20000);
+        QVERIFY2(!backend.messageIsError(), qPrintable(backend.message()));
+        const QString made = day + "DSCF0001_GOLD_crop.jpg";
+        QVERIFY(QFileInfo::exists(made));
+        // It comes into view, marked, and isn't laid over the whole photo.
+        QCOMPARE(window->property("page").toString(), QString("viewer"));
+        QCOMPARE(backend.versions().size(), 4);
+        QCOMPARE(viewer->property("shown").toMap().value("path").toString(), made);
+        QVERIFY(viewer->property("shown").toMap().value("cropped").toBool());
+        QVERIFY(!find("compareButton")->isEnabled());
+        look("cropped");
+
+        // The other recipe's version starts with the same frame.
+        for (int i = 0; i < 4; ++i)
+            if (backend.versions()[i].toMap().value("path").toString().endsWith("_TEAL.jpg"))
+                viewer->setProperty("current", i);
+        QTest::keyClick(window, Qt::Key_R);
+        QCOMPARE(window->property("page").toString(), QString("crop"));
+        QCOMPARE(crop->angle(), -3.5);
+        QCOMPARE(crop->ratio(), QString("5:4"));
+        QVERIFY(std::abs(crop->frame().x() - frame.x()) < 0.001);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(window->property("page").toString(), QString("viewer"));
+        for (const int width : {640, 860}) {
+            window->resize(width, 560);
+            window->setProperty("page", "crop");
+            look(QString("narrow_%1").arg(width));
+            QTRY_VERIFY(find("cropSave")->mapToScene({find("cropSave")->width(), 0}).x() <= width);
+            window->setProperty("page", "viewer");
+            look(QString("viewer_%1").arg(width));
+            QTRY_VERIFY(find("convertButton")->mapToScene({find("convertButton")->width(), 0}).x() <= width);
+        }
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
     // Trying recipes on a photo and coming back finds the page as it was left.

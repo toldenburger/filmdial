@@ -15,6 +15,7 @@ Fujifilm's own.
 - **Keep a recipe collection.** It starts with a few to try. Paste a recipe from a web page, or a screenshot of
   one. Star the best and send them to C1 to C4 on the camera.
 - **Convert RAFs on the camera**, one or a whole selection, at full size.
+- **Crop and straighten** a copy, with the date and the recipe kept.
 - **Bring photos in** and see which recipe each was shot with.
 - **Find, star and tidy up** your photos by recipe.
 - **Share a recipe** as a picture that others can paste back into Filmdial.

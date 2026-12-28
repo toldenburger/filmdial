@@ -141,6 +141,7 @@ Backend::Backend(const Paths &paths, QObject *parent, FilePicker *picker)
     m_four = new FourUp(m_paths.liveCache, [this](const QString &raf, const QMap<quint16, int> &raw, const QString &target, FourUp::Done done) {
         renderInto(raf, raw, target, done);
     }, this);
+    m_crop = new Cropper(this);
     connect(this, &Backend::slotsChanged, m_four, [this] { m_four->setRecipes(convertSlots()); });
     connect(this, &Backend::stateChanged, m_four, [this] { m_four->setReady(cameraMode() == 1 && !m_writing); });
     for (RecipeEditor *editor : {&m_editor, &m_savedEditor})
@@ -565,6 +566,8 @@ void Backend::exportTo(const QStringList &paths, bool raw, bool jxl, const QStri
             if (!errors.isEmpty())
                 message += " " + firstFew(errors) + ".";
             self->setMessage(message, !errors.isEmpty() || written == 0);
+            if (self->m_windowClosed && self->m_notify)
+                self->m_notify(tr("Export finished"), message);
             emit self->stateChanged();
         }, Qt::QueuedConnection);
     });
@@ -1066,13 +1069,88 @@ void Backend::updateVersions() {
             conversions << QFileInfo(path);
         for (const QFileInfo &c : conversions) {
             QVariantMap version = m_photos.recipeOf(c.absoluteFilePath());
-            if (version.value("label").toString().isEmpty())
+            const bool cropped = Crop::isCrop(c.filePath());
+            version["cropped"] = cropped;
+            if (version.value("label").toString().isEmpty() && !cropped)
                 version["label"] = c.completeBaseName().mid(shot.completeBaseName().size() + 1).replace('_', ' ');
             version.insert({{"path", c.absoluteFilePath()}, {"picture", url(c.absoluteFilePath())}, {"shot", false}});
             m_versions << withSize(version, c.absoluteFilePath());
         }
     }
     emit viewingChanged();
+}
+
+bool Backend::openCrop(int index) {
+    const QVariantMap version = m_versions.value(index).toMap();
+    const QString path = version.value("path").toString();
+    QString picture = path;
+    if (m_photos.isRaw(path)) {
+        // The camera's own JPEG is full size, the preview in the RAF is half.
+        picture = m_thumbs->has(path) ? m_thumbs->previewFor(path) : QString();
+        for (const QString &jpeg : Exporter::jpegsOf(path))
+            if (QFileInfo(jpeg).completeBaseName() == QFileInfo(path).completeBaseName())
+                picture = jpeg;
+    }
+    QImageReader reader(picture);
+    QSize size = reader.size();
+    if (picture.isEmpty() || size.isEmpty() || m_cropping)
+        return false;
+    if (reader.transformation() & QImageIOHandler::TransformationRotate90)
+        size.transpose();
+    m_crop->open(path, picture, size);
+    QString aside;
+    m_crop->bringBack(Kept::read(besideFolders("crops.json"), &aside).object().value(cropKey(path)).toString());
+    return true;
+}
+
+// Every version of a photo shares one frame.
+QString Backend::cropKey(const QString &path) const {
+    const QString raf = rafOf(path);
+    return raf.isEmpty() ? path : raf;
+}
+
+void Backend::saveCrop() {
+    if (m_cropping || !m_crop->cropped())
+        return;
+    m_cropping = true;
+    setMessage({});
+    emit stateChanged();
+    const QString path = m_crop->path(), key = cropKey(path);
+    if (!Crop::isCrop(path)) {
+        QString aside;
+        QJsonObject crops = Kept::read(besideFolders("crops.json"), &aside).object();
+        crops[key] = m_crop->kept();
+        QSaveFile save(besideFolders("crops.json"));
+        save.setDirectWriteFallback(false);
+        // Only the next frame starts afresh without it.
+        if (save.open(QIODevice::WriteOnly)) {
+            save.write(QJsonDocument(crops).toJson());
+            save.commit();
+        }
+    }
+    QPointer<Backend> self(this);
+    QThreadPool::globalInstance()->start([self, path, raf = rafOf(path), picture = m_crop->picture(), angle = m_crop->angle(), frame = m_crop->frame()] {
+        QEventLoopLocker keepRunning;
+        QString error;
+        const QString made = Crop::save(picture, path, path, angle, frame, &error);
+        QMetaObject::invokeMethod(self, [self, made, error, raf] {
+            if (!self)
+                return;
+            self->m_cropping = false;
+            if (made.isEmpty()) {
+                self->setMessage(error);
+            } else {
+                if (raf.isEmpty())
+                    emit self->imported(made);
+                else
+                    self->converted(made, raf);
+                self->updateVersions();
+                self->setMessage(tr("Saved %1 in %2").arg(QFileInfo(made).fileName(), QFileInfo(made).path()), false);
+                emit self->cropSaved(made);
+            }
+            emit self->stateChanged();
+        }, Qt::QueuedConnection);
+    });
 }
 
 namespace {
@@ -2006,6 +2084,14 @@ void Backend::countNew() {
     });
 }
 
+void Backend::windowClosed() {
+    m_windowClosed = true;
+    if (!m_notify || (!m_importing && !m_exporting))
+        return;
+    m_notify(m_importing ? tr("Still importing photos") : tr("Still exporting photos"),
+             tr("Filmdial goes on until that's done. Open it again to see how far it is."));
+}
+
 void Backend::importNew() {
     if (m_importing || !cardFound())
         return;
@@ -2038,7 +2124,7 @@ void Backend::importNew() {
         } else {
             files = Importer::listCard(card);
         }
-        int done = 0;
+        int done = 0, copied = 0;
         for (const auto &file : std::as_const(files)) {
             if (isInAny(file, libraries))
                 continue;
@@ -2048,6 +2134,8 @@ void Backend::importNew() {
                                          : Importer::importFile(file, library, &destination, &error);
             if (outcome == Importer::Outcome::Failed)
                 errors << error;
+            else if (outcome == Importer::Outcome::Copied)
+                ++copied;
             ++done;
             QMetaObject::invokeMethod(self, [self, done, destination, outcome] {
                 if (!self)
@@ -2060,11 +2148,18 @@ void Backend::importNew() {
         }
         camera.close();
         const int fresh = countFresh(files, libraries), total = int(files.size());
-        QMetaObject::invokeMethod(self, [self, errors, fresh, total] {
+        QMetaObject::invokeMethod(self, [self, errors, fresh, total, copied] {
             if (!self)
                 return;
             self->m_importing = false;
             self->setMessage(errors.isEmpty() ? QString() : errors.first());
+            if (self->m_windowClosed && self->m_notify) {
+                const QString count = tr("%Ln photos were copied.", "", copied);
+                if (errors.isEmpty())
+                    self->m_notify(tr("Import finished"), count);
+                else
+                    self->m_notify(tr("Not all photos were imported"), count + " " + errors.first());
+            }
             self->cardListed(fresh, total);
         }, Qt::QueuedConnection);
     });

@@ -50,6 +50,9 @@ conversions it has, and opening it shows them. Add folder brings in one you
 already have without copying or moving anything, and Remove from library takes
 it out, leaving its files alone.
 
+You can close the window during an import or an export: Filmdial finishes the job
+and then quits. Open it again to get the window back and see how far it is.
+
 ### Which recipe was it?
 
 Under each photo is the recipe it was shot with, or else its film simulation.
@@ -147,6 +150,18 @@ folder you choose, one per recipe if you like. The viewer shows every version
 with its recipe's settings beside it, and Compare puts one beside the photo as
 shot.
 
+### Cropping and straightening
+
+Open a photo, pick the version you want and press Crop (R). Drag the corners or
+the whole frame, pick a shape, or type your own such as 1080 × 1350, and
+straighten with the slider or the arrow keys. Save copy writes the result beside that version as
+`DSCF0001_My_recipe_crop.jpg`, with the date, the camera's details and the recipe
+kept. The photo itself stays as it is, and the camera isn't needed.
+
+The frame is remembered for each photo, so its next version starts with the same
+one. Cropping a photo as shot uses the camera's own JPEG if it's beside the RAF,
+else the smaller preview inside the RAF.
+
 ### Many photos
 
 Select photos and press Convert (Ctrl+Enter), then pick a recipe: the camera
@@ -185,6 +200,7 @@ English and Danish.
 | Delete (Photos) | Move the open or selected photos to the trash |
 | ← / → (Camera, Recipes) | Previous or next photo to try recipes on |
 | C | Compare with the photo as shot: drag the line between them |
+| R | Crop and straighten a copy: ← → straighten by 0.1°, X turns the frame, 0 starts afresh, Enter saves, Esc goes back |
 | Z / double-click | Fit or 100% (the wheel zooms where it points, dragging pans) |
 | + / − / 0 | Zoom in, out, or fit |
 | Ctrl+Enter | Convert the photo, or the selected ones, on the camera |
